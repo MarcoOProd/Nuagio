@@ -86,7 +86,7 @@ Config.SOUNDS = {
 	lose = "", -- défaite
 	pop = "", -- émote
 }
-Config.MUSIC = "" -- musique d'ambiance en boucle (assets/sounds/music.ogg)
+Config.MUSIC = "rbxassetid://140722099430139" -- musique d'ambiance en boucle (menus et parties)
 Config.MUSIC_VOLUME = 0.25
 Config.SOUND_VOLUME = 0.6
 
