@@ -19,31 +19,33 @@ Config.SCORE_LIMIT = 100
 Config.PRISM = 99
 Config.PRISM_POINTS = 0
 
--- Composition du paquet : { valeur, nombre d'exemplaires }.
+-- Composition du paquet : { valeur, nombre d'exemplaires }. 165 cartes au total.
 -- Les « Éclats de givre » (valeurs négatives) sont rares et précieux.
 Config.DECK = {
-	{ -3, 4 },
-	{ -2, 6 },
-	{ -1, 8 },
+	{ -3, 3 },
+	{ -2, 3 },
+	{ -1, 11 },
 	{ 0, 10 },
-	{ 1, 9 },
-	{ 2, 9 },
-	{ 3, 9 },
-	{ 4, 9 },
-	{ 5, 9 },
-	{ 6, 9 },
-	{ 7, 9 },
-	{ 8, 9 },
-	{ 9, 9 },
-	{ 10, 9 },
-	{ 99, 5 }, -- Prismes
+	{ 1, 11 },
+	{ 2, 11 },
+	{ 3, 11 },
+	{ 4, 11 },
+	{ 5, 11 },
+	{ 6, 11 },
+	{ 7, 11 },
+	{ 8, 11 },
+	{ 9, 11 },
+	{ 10, 11 },
+	{ 11, 11 },
+	{ 12, 11 },
+	{ 99, 6 }, -- Prismes (des « 0 » spéciaux : 16 cartes valent 0 en tout)
 }
 
--- « Pari du Voyageur » (variante originale de Nuagio) :
--- le joueur qui termine la manche gagne un bonus s'il a strictement le plus
--- petit score de la manche, sinon il prend une pénalité.
-Config.FINISHER_BONUS = -5
-Config.FINISHER_PENALTY = 10
+-- « Pari du Voyageur » : le joueur qui termine la manche prend une pénalité
+-- s'il n'a pas strictement le plus petit score de la manche.
+-- (Mets un nombre négatif dans FINISHER_BONUS pour récompenser celui qui réussit.)
+Config.FINISHER_BONUS = 0
+Config.FINISHER_PENALTY = 20
 
 -- Salons
 Config.MIN_PLAYERS = 2

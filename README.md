@@ -69,7 +69,7 @@ Sans ce réglage, le jeu fonctionne quand même, mais la progression est perdue 
 ## Règles de Nuagio
 
 - Chaque joueur a **12 cristaux cachés** posés en grille (4 colonnes × 3 lignes) et en retourne **2** au début de la manche. Celui dont les deux cartes valent le plus commence.
-- Les cristaux valent de **-3 à 10** points.
+- Le paquet compte **165 cartes**, de **-3 à 12** : 3 cartes -3, 3 cartes -2, 16 cartes 0 (dont 6 Prismes), et 11 cartes pour chacune des autres valeurs (-1 et 1 à 12).
 - À ton tour, tu **pioches** une carte ou tu prends celle du dessus de la **défausse**, puis :
   - tu **remplaces** l'une de tes cartes (cachée ou visible) et l'ancienne part à la défausse,
   - ou, seulement si la carte vient de la pioche, tu la **défausses** et tu **retournes** une de tes cartes cachées.
@@ -81,8 +81,8 @@ Sans ce réglage, le jeu fonctionne quand même, mais la progression est perdue 
 
 Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.luau` :
 
-- **Prisme** (5 cartes) : vaut 0 point et compte comme n'importe quelle valeur pour aligner une colonne.
-- **Pari du Voyageur** : celui qui termine la manche gagne **-5 points** s'il a strictement le plus petit score de la manche, sinon il prend **+10 points**.
+- **Prisme** (6 cartes) : vaut 0 point et compte comme n'importe quelle valeur pour aligner une colonne.
+- **Pari du Voyageur** : celui qui termine la manche prend **+20 points** s'il n'a pas strictement le plus petit score de la manche.
 
 ### Mode classé et récompenses (proposition à valider)
 

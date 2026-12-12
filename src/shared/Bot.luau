@@ -9,7 +9,7 @@ local Bot = {}
 
 export type Action = { kind: string, slot: number? }
 
-local HIDDEN_ESTIMATE = 4 -- valeur moyenne supposée d'une carte cachée
+local HIDDEN_ESTIMATE = 5 -- valeur moyenne supposée d'une carte cachée
 
 local function slotValue(slot: Rules.Slot): number
 	if slot.up then
@@ -63,7 +63,7 @@ local function gainFor(s: Rules.State, p: Rules.Player, card: number, index: num
 	if not slot.up and Rules.hiddenCount(p) == 1 then
 		local myFinal = Rules.visibleScore(p) + Rules.points(card)
 		if myFinal >= bestOpponentEstimate(s, p) then
-			gain -= 8
+			gain -= 14
 		end
 	end
 	return gain

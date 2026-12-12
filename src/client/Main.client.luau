@@ -179,11 +179,11 @@ local function renderRules(area: Frame)
 	Ui.list(Enum.FillDirection.Vertical, 10).Parent = scroll
 	section(scroll, 1, "But du jeu", "Finir avec le MOINS de points possible. La partie s'arrête quand un joueur atteint " .. Config.SCORE_LIMIT .. " points : le plus petit total gagne.", 90)
 	section(scroll, 2, "Mise en place", "Chaque joueur reçoit 12 cristaux cachés sous les nuages (4 colonnes x 3 lignes) et en retourne 2. Celui dont les deux cartes valent le plus commence.", 100)
-	exampleCards(scroll, 3, "Les cristaux valent de -3 (givre, très précieux) à 10 (orage). Plus c'est bas, mieux c'est !", {
+	exampleCards(scroll, 3, "Les cristaux valent de -3 (givre, très précieux) à 12 (orage). Plus c'est bas, mieux c'est !", {
 		{ up = true, gone = false, card = -3 },
 		{ up = true, gone = false, card = 2 },
 		{ up = true, gone = false, card = 6 },
-		{ up = true, gone = false, card = 10 },
+		{ up = true, gone = false, card = 12 },
 	})
 	section(scroll, 4, "Ton tour", "1. Pioche une carte dans la pioche, OU prends la carte du dessus de la défausse.\n2. Remplace l'une de tes cartes (cachée ou visible) : l'ancienne part à la défausse.\n   Ou, si ta carte vient de la pioche, défausse-la et retourne une de tes cartes cachées.", 140)
 	exampleCards(scroll, 5, "Colonne alignée : 3 cartes identiques dans une colonne disparaissent. Elles ne comptent plus aucun point !", {
@@ -197,7 +197,8 @@ local function renderRules(area: Frame)
 		{ up = true, gone = false, card = 5 },
 	})
 	section(scroll, 7, "Fin de manche", "Quand un joueur a retourné toutes ses cartes, chacun des autres joue un dernier tour. Ensuite, toutes les cartes sont révélées et on compte les points.", 100)
-	section(scroll, 8, "Pari du Voyageur", "Celui qui termine la manche gagne " .. Config.FINISHER_BONUS .. " points s'il a strictement le plus petit score de la manche. Sinon, il prend +" .. Config.FINISHER_PENALTY .. " points. Ne termine pas trop tôt !", 100)
+	local bonusText = if Config.FINISHER_BONUS < 0 then " S'il a le plus petit score, il gagne " .. Config.FINISHER_BONUS .. " points." else ""
+	section(scroll, 8, "Pari du Voyageur", "Celui qui termine la manche prend +" .. Config.FINISHER_PENALTY .. " points s'il n'a pas strictement le plus petit score de la manche." .. bonusText .. " Ne termine pas trop tôt !", 100)
 	section(scroll, 9, "Mode classé", "Les parties classées se jouent entre vrais joueurs. Ta place rapporte des points de classement (de +" .. Ranks.WIN_POINTS .. " pour le 1er à " .. Ranks.LAST_POINTS .. " pour le dernier). Abandonner coûte " .. Ranks.LEAVE_POINTS .. " points. Chaque nouveau rang débloque un dos de carte.", 120)
 end
 

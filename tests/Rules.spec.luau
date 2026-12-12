@@ -32,6 +32,11 @@ local function seeded(seed: number)
 	end
 end
 
+local deckSize = 0
+for _, e in Config.DECK do
+	deckSize += e[2]
+end
+
 local function infos(n: number)
 	local list = {}
 	for i = 1, n do
@@ -138,9 +143,47 @@ test("Pari du Voyageur : bonus et pénalité", function()
 	assert(Rules.drawDeck(s, -2))
 	assert(Rules.discardAndReveal(s, -2, 2))
 	eq(s.phase, "roundEnd")
-	-- A : 0*4 + 1*4 + 2*3 + 0 = 10, bonus -5
-	eq(a.roundScore, 5, "score de A")
+	-- A : 0*4 + 1*4 + 2*3 + 0 = 10, plus petit score : bonus éventuel
+	eq(a.roundScore, 10 + Config.FINISHER_BONUS, "score de A")
 	assert((b.roundScore :: number) > 10)
+end)
+
+test("le paquet fait 165 cartes dont 16 valent 0", function()
+	local total, zeros = 0, 0
+	for _, e in Config.DECK do
+		total += e[2]
+		if Rules.points(e[1]) == 0 then
+			zeros += e[2]
+		end
+	end
+	eq(total, 165)
+	eq(zeros, 16)
+end)
+
+test("le finisseur qui n'est pas le plus bas prend la pénalité", function()
+	local s = Rules.newGame(infos(2), seeded(8))
+	s.phase = "turn"
+	s.current = 1
+	local a, b = s.players[1], s.players[2]
+	for i, slot in a.grid do
+		slot.card = ((i - 1) // 4) + 9 -- lignes de 9, 10, 11 : aucune colonne
+		slot.up = i ~= 12
+	end
+	a.grid[12].card = 1
+	for _, slot in b.grid do
+		slot.card = -1
+		slot.up = true
+	end
+	b.grid[1].card, b.grid[5].card, b.grid[9].card = -3, -2, 0 -- pas de colonne pour B
+	b.grid[1].up = false
+	assert(Rules.drawDeck(s, -1))
+	s.drawn = 9
+	assert(Rules.replace(s, -1, 12))
+	assert(Rules.drawDeck(s, -2))
+	assert(Rules.discardAndReveal(s, -2, 1))
+	assert(s.phase == "roundEnd" or s.phase == "gameEnd", "manche terminée")
+	local raw = 9 * 4 + 10 * 4 + 11 * 3 + 9
+	eq(a.roundScore, raw + Config.FINISHER_PENALTY, "score de A")
 end)
 
 test("des parties complètes entre bots se terminent", function()
@@ -182,7 +225,7 @@ test("des parties complètes entre bots se terminent", function()
 				end
 			end
 			if s.phase ~= "roundEnd" and s.phase ~= "gameEnd" then
-				eq(count - gone, 123, "cartes perdues")
+				eq(count - gone, deckSize, "cartes perdues")
 			end
 		end
 		assert(s.winners and #s.winners >= 1)
