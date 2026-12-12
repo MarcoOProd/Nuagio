@@ -194,7 +194,7 @@ Le mode se choisit dans l'onglet **Jouer** (flèches < >) pour la partie rapide 
 | Classique | 4 x 3 (12 cartes), 2 retournées | 30 s par tour | 100 points |
 | Partie éclair | 3 x 3 (9 cartes), 2 retournées | 15 s par tour | 50 points ou 3 manches maximum |
 | Grande grille | 6 x 3 (18 cartes), 3 retournées | 35 s par tour | 150 points |
-| Stealer & Bomber | 4 x 3, avec 5 Voleurs et 5 Bombes dans la pioche | 35 s par tour | 100 points |
+| Stealer & Bomber | 4 x 3, avec 10 Voleurs et 10 Bombes dans la pioche | 35 s par tour | 100 points |
 
 **Stealer & Bomber** : les cartes spéciales sont mélangées dans la pioche après la distribution, elles n'arrivent donc jamais dans une grille. Quand tu en pioches une :
 
