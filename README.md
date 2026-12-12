@@ -88,7 +88,7 @@ Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.
 
 - Les parties classées se jouent à 4 au maximum, entre vrais joueurs.
 - Ta place rapporte des points : **+30** pour le 1er, puis de moins en moins jusqu'à **-10** pour le dernier. Abandonner coûte **-15**.
-- Il y a 6 rangs : Brume (0), Cumulus (100), Stratus (250), Nimbus (450), Aurore (700) et Céleste (1000 points).
+- Il y a 9 rangs : Fer (0), Bronze (100), Argent (200), Or (350), Platine (500), Diamant (700), Émeraude (950), Master (1250) et Grand Master (1600 points).
 - Chaque rang atteint débloque un **dos de carte** à équiper dans l'onglet Collection. Tes adversaires le voient sur tes cartes. Si tu redescends de rang, tu gardes le dos débloqué.
 - Un **Top 10** s'affiche dans l'onglet Classé.
 

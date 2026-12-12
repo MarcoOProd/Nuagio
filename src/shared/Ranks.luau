@@ -20,24 +20,30 @@ export type Back = {
 	cloud: Color3,
 }
 
--- Dos de cartes (récompenses cosmétiques).
+-- Dos de cartes (récompenses cosmétiques) : un par rang.
 Ranks.BACKS = {
-	{ id = "ciel", name = "Ciel", top = Color3.fromRGB(95, 140, 225), bottom = Color3.fromRGB(165, 210, 255), cloud = Color3.fromRGB(255, 255, 255) },
-	{ id = "aube", name = "Aube", top = Color3.fromRGB(240, 130, 150), bottom = Color3.fromRGB(255, 205, 140), cloud = Color3.fromRGB(255, 250, 240) },
-	{ id = "crepuscule", name = "Crépuscule", top = Color3.fromRGB(80, 50, 150), bottom = Color3.fromRGB(200, 110, 190), cloud = Color3.fromRGB(255, 225, 250) },
-	{ id = "orage", name = "Orage", top = Color3.fromRGB(45, 50, 70), bottom = Color3.fromRGB(110, 115, 140), cloud = Color3.fromRGB(255, 220, 90) },
-	{ id = "boreale", name = "Aurore boréale", top = Color3.fromRGB(20, 70, 90), bottom = Color3.fromRGB(80, 230, 170), cloud = Color3.fromRGB(210, 255, 240) },
-	{ id = "celeste", name = "Céleste", top = Color3.fromRGB(205, 160, 50), bottom = Color3.fromRGB(255, 240, 180), cloud = Color3.fromRGB(255, 255, 255) },
+	{ id = "fer", name = "Fer", top = Color3.fromRGB(95, 140, 225), bottom = Color3.fromRGB(165, 210, 255), cloud = Color3.fromRGB(255, 255, 255) },
+	{ id = "bronze", name = "Bronze", top = Color3.fromRGB(140, 80, 40), bottom = Color3.fromRGB(215, 150, 95), cloud = Color3.fromRGB(255, 235, 215) },
+	{ id = "argent", name = "Argent", top = Color3.fromRGB(120, 130, 145), bottom = Color3.fromRGB(215, 222, 232), cloud = Color3.fromRGB(255, 255, 255) },
+	{ id = "or", name = "Or", top = Color3.fromRGB(190, 140, 30), bottom = Color3.fromRGB(255, 225, 120), cloud = Color3.fromRGB(255, 250, 225) },
+	{ id = "platine", name = "Platine", top = Color3.fromRGB(60, 140, 150), bottom = Color3.fromRGB(170, 235, 230), cloud = Color3.fromRGB(240, 255, 255) },
+	{ id = "diamant", name = "Diamant", top = Color3.fromRGB(50, 90, 200), bottom = Color3.fromRGB(150, 220, 255), cloud = Color3.fromRGB(230, 250, 255) },
+	{ id = "emeraude", name = "Émeraude", top = Color3.fromRGB(15, 110, 70), bottom = Color3.fromRGB(80, 220, 140), cloud = Color3.fromRGB(215, 255, 230) },
+	{ id = "master", name = "Master", top = Color3.fromRGB(90, 40, 150), bottom = Color3.fromRGB(200, 120, 255), cloud = Color3.fromRGB(245, 225, 255) },
+	{ id = "grandmaster", name = "Grand Master", top = Color3.fromRGB(150, 20, 40), bottom = Color3.fromRGB(255, 120, 90), cloud = Color3.fromRGB(255, 215, 100) },
 } :: { Back }
 
 -- Paliers de rang, du plus bas au plus haut.
 Ranks.TIERS = {
-	{ id = "brume", name = "Brume", minPoints = 0, color = Color3.fromRGB(190, 200, 215), back = "ciel" },
-	{ id = "cumulus", name = "Cumulus", minPoints = 100, color = Color3.fromRGB(240, 160, 170), back = "aube" },
-	{ id = "stratus", name = "Stratus", minPoints = 250, color = Color3.fromRGB(190, 130, 230), back = "crepuscule" },
-	{ id = "nimbus", name = "Nimbus", minPoints = 450, color = Color3.fromRGB(255, 215, 90), back = "orage" },
-	{ id = "aurore", name = "Aurore", minPoints = 700, color = Color3.fromRGB(110, 235, 180), back = "boreale" },
-	{ id = "celeste", name = "Céleste", minPoints = 1000, color = Color3.fromRGB(255, 235, 150), back = "celeste" },
+	{ id = "fer", name = "Fer", minPoints = 0, color = Color3.fromRGB(175, 180, 190), back = "fer" },
+	{ id = "bronze", name = "Bronze", minPoints = 100, color = Color3.fromRGB(215, 145, 90), back = "bronze" },
+	{ id = "argent", name = "Argent", minPoints = 200, color = Color3.fromRGB(215, 222, 232), back = "argent" },
+	{ id = "or", name = "Or", minPoints = 350, color = Color3.fromRGB(255, 210, 80), back = "or" },
+	{ id = "platine", name = "Platine", minPoints = 500, color = Color3.fromRGB(130, 225, 220), back = "platine" },
+	{ id = "diamant", name = "Diamant", minPoints = 700, color = Color3.fromRGB(130, 200, 255), back = "diamant" },
+	{ id = "emeraude", name = "Émeraude", minPoints = 950, color = Color3.fromRGB(90, 225, 140), back = "emeraude" },
+	{ id = "master", name = "Master", minPoints = 1250, color = Color3.fromRGB(200, 130, 255), back = "master" },
+	{ id = "grandmaster", name = "Grand Master", minPoints = 1600, color = Color3.fromRGB(255, 110, 90), back = "grandmaster" },
 } :: { Tier }
 
 Ranks.WIN_POINTS = 30 -- 1re place

@@ -33,7 +33,7 @@ local profiles: { [number]: Profile } = {}
 local onChanged: ((Player, Profile) -> ())? = nil
 
 local function default(): Profile
-	return { points = 0, best = 0, rankedGames = 0, rankedWins = 0, games = 0, wins = 0, back = "ciel" }
+	return { points = 0, best = 0, rankedGames = 0, rankedWins = 0, games = 0, wins = 0, back = "fer" }
 end
 
 local function sanitize(data: any): Profile

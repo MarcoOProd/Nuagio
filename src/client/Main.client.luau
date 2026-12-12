@@ -394,7 +394,7 @@ local function renderCollection(area: Frame)
 	Ui.label("Dos de cartes : monte en classé pour en débloquer de nouveaux !", { Size = UDim2.new(1, 0, 0, 28), TextColor3 = C.TextDim, MaxText = 20, Parent = box })
 	local gridFrame = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -40), Position = UDim2.fromOffset(0, 40), Parent = box })
 	Ui.new("UIGridLayout", {
-		CellSize = UDim2.new(1 / 3, -12, 0.5, -12),
+		CellSize = UDim2.new(1 / 3, -12, 1 / 3, -12),
 		CellPadding = UDim2.fromOffset(12, 12),
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = gridFrame,

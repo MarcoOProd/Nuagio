@@ -74,7 +74,7 @@ function GameSession.makeView(self: Session): any
 	view.deadline = self.deadline
 	for _, p in view.players do
 		local profile = if p.isBot then nil else ProfileStore.get(p.id)
-		p.back = if profile then profile.back else "ciel"
+		p.back = if profile then profile.back else "fer"
 		p.rank = if profile then Ranks.tierFor(profile.points).name else nil
 	end
 	return view
