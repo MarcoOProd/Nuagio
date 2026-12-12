@@ -71,7 +71,7 @@ Modes.LIST = {
 		maxRounds = nil,
 		turnTime = 35,
 		revealTime = Config.REVEAL_TIME,
-		specials = { { Config.STEAL, 10 }, { Config.BOMB, 10 } },
+		specials = { { Config.STEAL, 15 }, { Config.BOMB, 15 } },
 	},
 } :: { Mode }
 
