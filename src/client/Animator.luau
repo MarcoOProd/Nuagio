@@ -7,6 +7,8 @@
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 
@@ -132,11 +134,74 @@ local function fly(fromBox: Box, toBox: Box, data: any, back: string?, flipTo: a
 	end
 end
 
+-- Particules d'effet (selon l'effet équipé par le joueur).
+local function particles(b: Box, effectId: string?, count: number, scale: number)
+	local effect = Cosmetics.effect(effectId)
+	local c = center(b)
+	for i = 1, count do
+		local color = effect.colors[((i - 1) % #effect.colors) + 1]
+		local size = math.max(4, b.size.X * 0.14 * scale)
+		local shard = Ui.new("Frame", {
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Position = c,
+			Size = UDim2.fromOffset(size, if effect.shape == "bar" then size * 2.5 else size),
+			Rotation = if effect.shape == "diamond" or effect.shape == "star" then 45 else 0,
+			BackgroundColor3 = color,
+			BorderSizePixel = 0,
+			Parent = layer,
+		})
+		if effect.shape == "circle" then
+			Ui.round().Parent = shard
+		elseif effect.shape == "star" then
+			Ui.corner(2).Parent = shard
+			-- Deuxième carré tourné : une petite étoile à 8 branches.
+			Ui.new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5, 0.5),
+				Size = UDim2.fromScale(1, 1),
+				Rotation = 45,
+				BackgroundColor3 = color,
+				BorderSizePixel = 0,
+				Parent = shard,
+			})
+		end
+		local angle = (i / count) * math.pi * 2 + math.random() * 0.4
+		local distance = b.size.X * (0.9 + math.random() * 0.6) * scale
+		local offset: UDim2
+		if effect.motion == "fall" then
+			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.6, distance * (0.8 + math.random()))
+		elseif effect.motion == "rise" then
+			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.6, -distance * (0.8 + math.random()))
+		else
+			offset = UDim2.fromOffset(math.cos(angle) * distance, math.sin(angle) * distance)
+		end
+		local duration = if effect.motion == "burst" then 0.55 else 0.9
+		local tween = TweenService:Create(shard, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+			Position = c + offset,
+			BackgroundTransparency = 1,
+			Rotation = shard.Rotation + 180,
+			Size = UDim2.fromOffset(size * 0.4, size * 0.4),
+		})
+		tween:Play()
+		for _, child in shard:GetChildren() do
+			if child:IsA("Frame") then
+				TweenService:Create(child, TweenInfo.new(duration), { BackgroundTransparency = 1 }):Play()
+			end
+		end
+		tween.Completed:Connect(function()
+			shard:Destroy()
+		end)
+	end
+end
+
 -- Retourne une carte sur place (dos -> face).
-local function flip(target: GuiObject, face: any, back: string?, myToken: number)
+local function flip(target: GuiObject, face: any, back: string?, myToken: number, effectId: string?)
 	local b = box(target)
 	if not b then
 		return
+	end
+	if Cosmetics.effect(effectId).onFlip then
+		task.delay(FLIP_HALF.Time, particles, b :: Box, effectId, 6, 0.7)
 	end
 	target.Visible = false
 	local g = ghost({ up = false, gone = false }, b :: Box, back)
@@ -159,47 +224,36 @@ local function flip(target: GuiObject, face: any, back: string?, myToken: number
 	end
 end
 
--- Petite explosion d'éclats de cristal.
-local function sparkles(b: Box, color: Color3)
-	local c = center(b)
-	for i = 1, 8 do
-		local angle = (i / 8) * math.pi * 2
-		local shard = Ui.new("Frame", {
-			AnchorPoint = Vector2.new(0.5, 0.5),
-			Position = c,
-			Size = UDim2.fromOffset(10, 10),
-			Rotation = 45,
-			BackgroundColor3 = color,
-			BorderSizePixel = 0,
-			Parent = layer,
-		})
-		local distance = b.size.X * 1.2
-		local tween = TweenService:Create(shard, TweenInfo.new(0.55, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
-			Position = c + UDim2.fromOffset(math.cos(angle) * distance, math.sin(angle) * distance),
-			BackgroundTransparency = 1,
-			Rotation = 225,
-			Size = UDim2.fromOffset(4, 4),
-		})
-		tween:Play()
-		tween.Completed:Connect(function()
-			shard:Destroy()
-		end)
+-- Aperçu d'un effet (boutique) au centre d'un élément d'interface.
+function Animator.preview(target: GuiObject, effectId: string)
+	local b = box(target)
+	if b then
+		particles(b :: Box, effectId, 12, 1)
 	end
 end
 
-local function columnBurst(boxes: { Box }, cards: { number }, myToken: number)
+local function columnBurst(boxes: { Box }, cards: { number }, effectId: string?, myToken: number)
 	for i, b in boxes do
 		local g = ghost({ up = true, gone = false, card = cards[i] }, b)
 		TweenService:Create(g, TweenInfo.new(0.5, Enum.EasingStyle.Back, Enum.EasingDirection.In), {
 			Size = UDim2.fromOffset(b.size.X * 0.2, b.size.Y * 0.2),
 			Rotation = 180,
 		}):Play()
-		sparkles(b, Color3.fromRGB(255, 230, 140))
+		particles(b, effectId, 10, 1.2)
 		task.delay(0.5, function()
 			g:Destroy()
 		end)
 	end
 	pause(0.55, myToken)
+end
+
+local function effectOf(view: any, playerId: number?): string?
+	for _, p in view.players do
+		if p.id == playerId then
+			return p.effect
+		end
+	end
+	return nil
 end
 
 local function backOf(view: any, playerId: number?): string?
@@ -314,7 +368,7 @@ function Animator.play(prev: any, view: any, events: { any }, refs: Refs, snap: 
 			elseif e.kind == "reveal" then
 				local slotObj = refs.slots[e.player] and refs.slots[e.player][e.slot]
 				if slotObj then
-					flip(slotObj, { up = true, gone = false, card = e.card }, back, myToken)
+					flip(slotObj, { up = true, gone = false, card = e.card }, back, myToken, effectOf(view, e.player))
 				end
 			elseif e.kind == "columnCleared" then
 				local boxes = {}
@@ -326,7 +380,7 @@ function Animator.play(prev: any, view: any, events: { any }, refs: Refs, snap: 
 					end
 				end
 				if #boxes > 0 then
-					columnBurst(boxes, e.cards or {}, myToken)
+					columnBurst(boxes, e.cards or {}, effectOf(view, e.player), myToken)
 				end
 			end
 		end

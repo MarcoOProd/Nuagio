@@ -243,6 +243,32 @@ test("points de classement selon la place", function()
 	eq(#Ranks.BACKS, #Ranks.TIERS)
 end)
 
+test("boutique et passe de saison cohérents", function()
+	local Cosmetics = require("./Cosmetics")
+	local seen = {}
+	for _, item in Cosmetics.SHOP do
+		assert(Cosmetics.categoryOf(item.id) == item.category, "catégorie de " .. item.id)
+		assert(not seen[item.id], "doublon " .. item.id)
+		seen[item.id] = true
+	end
+	for _, entry in Cosmetics.SEASON.levels do
+		for _, id in { entry.free, entry.premium } do
+			if id then
+				assert(Cosmetics.categoryOf(id) ~= nil, "récompense inconnue " .. id)
+			end
+		end
+	end
+	local profile = { best = 0, owned = { nuit = true }, seasonId = Cosmetics.SEASON.id, seasonXp = 250 }
+	assert(Cosmetics.canUse(profile, false, "fer"), "dos de rang de base")
+	assert(Cosmetics.canUse(profile, false, "nuit"), "objet acheté")
+	assert(not Cosmetics.canUse(profile, false, "galaxie"), "objet non acheté")
+	assert(Cosmetics.canUse(profile, false, "s1_flocon"), "récompense gratuite niveau 2")
+	assert(not Cosmetics.canUse(profile, false, "s1_aurore"), "premium sans passe")
+	assert(Cosmetics.canUse(profile, true, "s1_aurore"), "premium avec passe")
+	assert(not Cosmetics.canUse(profile, true, "s1_givre"), "niveau 5 pas atteint")
+	eq(Cosmetics.seasonLevel(99999), Cosmetics.SEASON_MAX_LEVEL)
+end)
+
 print(string.format("%d réussis, %d échoués", passed, failed))
 if failed > 0 then
 	error("tests échoués")

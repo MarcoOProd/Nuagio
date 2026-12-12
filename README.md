@@ -66,6 +66,28 @@ L'onglet **Idées & bugs** permet aux joueurs d'envoyer une idée ou de signaler
 
 > Dans Studio, tout le monde est administrateur pour faciliter les tests. Il faut aussi avoir activé l'accès aux API (voir plus haut), sinon les messages ne durent que le temps du test.
 
+### Boutique Robux et passe de saison
+
+Tout ce qui se vend est **décoratif** : dos de cartes, thèmes de grille et effets d'animation. Rien ne donne d'avantage pour gagner. Les **émotes** sont gratuites pour tout le monde pendant les parties.
+
+Les objets et leurs prix sont dans `src/shared/Cosmetics.luau`. Tant qu'un objet a `productId = 0`, son bouton affiche « bientôt disponible ». Pour le mettre en vente :
+
+1. Publie le jeu, puis va sur https://create.roblox.com/ > **Créations** > ton jeu.
+2. Menu de gauche **Monétisation** > **Produits pour développeurs** > **Créer un produit pour développeurs**.
+3. Donne-lui le nom de l'objet (par ex. « Dos Galaxie ») et le **même prix** que dans `Cosmetics.luau`, puis enregistre.
+4. Copie le **numéro du produit** (Product ID) et colle-le à la place du `0` dans `productId`, sur la ligne de l'objet. Exemple : `{ id = "galaxie", category = "back", price = 75, productId = 1234567890 },`
+5. Recommence pour chaque objet.
+
+**Passe de saison premium :**
+
+1. **Monétisation** > **Passes** > **Créer un passe**, nomme-le « Passe de saison » et ajoute une image.
+2. Ouvre le passe, va dans **Ventes**, active **Article en vente** et mets le prix (199 dans `Cosmetics.luau`, à changer si tu veux).
+3. Copie le **numéro du passe** (Pass ID) et colle-le dans `passId`, dans la partie `Cosmetics.SEASON`.
+
+**Fonctionnement :** chaque partie rapporte de l'XP de saison (+30, +20 si tu gagnes, +10 en classé). Il y a 10 niveaux. La piste gratuite donne 3 objets et la piste premium 7. Les achats sont enregistrés dans le profil du joueur et Roblox ne prélève les Robux qu'une fois l'objet bien sauvegardé. Dans Studio, les achats sont simulés : aucun Robux n'est dépensé.
+
+Pour une nouvelle saison, change `id` (par ex. `"s2"`), `name` et les récompenses dans `Cosmetics.SEASON`. L'XP de chaque joueur repart alors de zéro, mais les objets déjà gagnés restent.
+
 ## 6. Publier le jeu
 
 1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
@@ -104,7 +126,8 @@ Tout se règle dans `src/shared/Ranks.luau`.
 
 ## Fonctionnement en ligne
 
-- **Menu** : 5 onglets, Jouer, Classé, Règles, Collection et Idées & bugs.
+- **Menu** : 7 onglets, Jouer, Classé, Saison, Boutique, Collection, Règles et Idées & bugs.
+- **Émotes gratuites** pendant les parties (bulles au-dessus des joueurs).
 - **Tables** : « Partie rapide » (4 places, complétée par des bots au bout de 10 secondes) ou table de 2 à 8 places, publique ou privée. L'hôte y invite des amis, ajoute des bots et lance la partie.
 - **Animations** : les cartes se retournent, la carte piochée vole jusqu'au centre puis jusqu'à ta grille, l'ancienne carte part vers la défausse, et les colonnes alignées éclatent en éclats de cristal.
 - **Serveur seul juge** : toute la logique tourne sur le serveur. Les clients ne voient jamais les cartes cachées des autres.
@@ -118,7 +141,9 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/shared/Rules.luau` | ReplicatedStorage.Shared | Règles du jeu (logique pure, testable) |
 | `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
 | `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
+| `src/shared/Cosmetics.luau` | ReplicatedStorage.Shared | Boutique, thèmes, effets, émotes, passe de saison |
 | `src/shared/Ranks.luau` | ReplicatedStorage.Shared | Rangs, points de classement, dos de cartes |
+| `src/server/ShopService.luau` | ServerScriptService.Server | Achats Robux et passe de saison (MarketplaceService) |
 | `src/server/FeedbackStore.luau` | ServerScriptService.Server | Idées et bugs des joueurs (filtre, anti-spam, DataStore) |
 | `src/server/ProfileStore.luau` | ServerScriptService.Server | Sauvegarde des profils (DataStore) et Top 10 |
 | `src/server/RoomManager.luau` | ServerScriptService.Server | Tables, matchmaking, lancement |

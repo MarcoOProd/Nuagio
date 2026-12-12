@@ -13,6 +13,7 @@ local NAMES = {
 	"Profile", -- serveur -> client : profil (points de classement, dos de cartes)
 	"Leaderboard", -- serveur -> client : top 10 du mode classé
 	"Feedback", -- serveur -> client (admin) : liste des idées et bugs
+	"Emote", -- serveur -> client : émote d'un joueur de la table
 	"Invite", -- serveur -> client : invitation d'un joueur du serveur à rejoindre sa table
 }
 

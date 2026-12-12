@@ -9,6 +9,7 @@ local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
+local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
 
 local ProfileStore = {}
 
@@ -20,6 +21,12 @@ export type Profile = {
 	games: number,
 	wins: number,
 	back: string, -- dos de carte équipé
+	theme: string, -- thème de grille équipé
+	effect: string, -- effet d'animation équipé
+	owned: { [string]: boolean }, -- objets achetés en boutique
+	receipts: { string }, -- derniers achats déjà traités (évite les doublons)
+	seasonId: string,
+	seasonXp: number,
 }
 
 local STORE_NAME = "NuagioProfiles_v1"
@@ -30,10 +37,25 @@ local board: OrderedDataStore? = nil
 local available = false
 
 local profiles: { [number]: Profile } = {}
+local passOwners: { [number]: boolean } = {} -- passe de saison premium (vérifié à chaque connexion)
 local onChanged: ((Player, Profile) -> ())? = nil
 
 local function default(): Profile
-	return { points = 0, best = 0, rankedGames = 0, rankedWins = 0, games = 0, wins = 0, back = "fer" }
+	return {
+		points = 0,
+		best = 0,
+		rankedGames = 0,
+		rankedWins = 0,
+		games = 0,
+		wins = 0,
+		back = "fer",
+		theme = Cosmetics.DEFAULT_THEME,
+		effect = Cosmetics.DEFAULT_EFFECT,
+		owned = {},
+		receipts = {},
+		seasonId = Cosmetics.SEASON.id,
+		seasonXp = 0,
+	}
 end
 
 local function sanitize(data: any): Profile
@@ -94,8 +116,33 @@ function ProfileStore.load(player: Player): Profile
 			available = false
 		end
 	end
+	-- Nouvelle saison : l'XP de saison repart de zéro (les objets gagnés restent).
+	if profile.seasonId ~= Cosmetics.SEASON.id then
+		profile.seasonId = Cosmetics.SEASON.id
+		profile.seasonXp = 0
+	end
 	profiles[player.UserId] = profile
 	return profile
+end
+
+function ProfileStore.setPass(userId: number, owns: boolean)
+	passOwners[userId] = owns
+end
+
+function ProfileStore.hasPass(userId: number): boolean
+	return passOwners[userId] == true
+end
+
+-- Profil envoyé au client (avec l'info du passe de saison, non sauvegardée).
+function ProfileStore.public(userId: number): any
+	local profile = profiles[userId]
+	if not profile then
+		return nil
+	end
+	local copy: any = table.clone(profile)
+	copy.receipts = nil
+	copy.hasPass = passOwners[userId] == true
+	return copy
 end
 
 function ProfileStore.get(userId: number): Profile?
@@ -125,9 +172,30 @@ function ProfileStore.save(userId: number)
 	end)
 end
 
+-- Sauvegarde immédiate (utilisée après un achat). Renvoie true si c'est enregistré.
+function ProfileStore.saveNow(userId: number): boolean
+	local profile = profiles[userId]
+	if not profile then
+		return false
+	end
+	if not available or not store then
+		return true -- pas de DataStore (Studio sans accès API) : on garde en mémoire
+	end
+	local s = store :: DataStore
+	local copy = table.clone(profile)
+	local ok, err = retry(function()
+		return s:SetAsync("u" .. userId, copy)
+	end)
+	if not ok then
+		warn("[Nuagio] Sauvegarde après achat impossible :", err)
+	end
+	return ok
+end
+
 function ProfileStore.release(userId: number)
 	ProfileStore.save(userId)
 	profiles[userId] = nil
+	passOwners[userId] = nil
 end
 
 local function changed(userId: number)
@@ -136,6 +204,11 @@ local function changed(userId: number)
 	if player and profile and onChanged then
 		onChanged(player, profile)
 	end
+end
+
+-- Renvoie le profil au joueur (après un changement non sauvegardé, ex. passe de saison).
+function ProfileStore.refresh(userId: number)
+	changed(userId)
 end
 
 -- Résultat d'une partie classée. Renvoie (gain, ancien rang, nouveau rang, dos débloqué ?).
@@ -176,18 +249,66 @@ function ProfileStore.recordGame(userId: number, won: boolean)
 	changed(userId)
 end
 
-function ProfileStore.equipBack(userId: number, backId: string): boolean
+-- Équipe un objet cosmétique (dos, thème ou effet) si le joueur y a droit.
+function ProfileStore.equip(userId: number, id: string): boolean
 	local profile = profiles[userId]
 	if not profile then
 		return false
 	end
-	if not table.find(Ranks.unlockedBacks(profile.best), backId) then
+	local category = Cosmetics.categoryOf(id)
+	if not category or not Cosmetics.canUse(profile, passOwners[userId] == true, id) then
 		return false
 	end
-	profile.back = backId
+	if category == "back" then
+		profile.back = id
+	elseif category == "theme" then
+		profile.theme = id
+	else
+		profile.effect = id
+	end
 	ProfileStore.save(userId)
 	changed(userId)
 	return true
+end
+
+-- Achat Robux : ajoute l'objet et mémorise le reçu. Renvoie true une fois sauvegardé.
+function ProfileStore.grantPurchase(userId: number, itemId: string, purchaseId: string): boolean
+	local profile = profiles[userId]
+	if not profile then
+		return false
+	end
+	if table.find(profile.receipts, purchaseId) then
+		return true -- déjà traité
+	end
+	profile.owned[itemId] = true
+	table.insert(profile.receipts, purchaseId)
+	while #profile.receipts > 50 do
+		table.remove(profile.receipts, 1)
+	end
+	local ok = ProfileStore.saveNow(userId)
+	if not ok then
+		-- On annule : Roblox redemandera plus tard, l'achat ne sera pas perdu.
+		profile.owned[itemId] = nil
+		table.remove(profile.receipts)
+		return false
+	end
+	changed(userId)
+	return true
+end
+
+-- XP du passe de saison. Renvoie (ancien niveau, nouveau niveau).
+function ProfileStore.addSeasonXp(userId: number, amount: number): (number, number)
+	local profile = profiles[userId]
+	if not profile then
+		return 0, 0
+	end
+	local before = Cosmetics.seasonLevel(profile.seasonXp)
+	local maxXp = Cosmetics.SEASON_MAX_LEVEL * Cosmetics.SEASON.xpPerLevel
+	profile.seasonXp = math.min(maxXp, profile.seasonXp + amount)
+	local after = Cosmetics.seasonLevel(profile.seasonXp)
+	ProfileStore.save(userId)
+	changed(userId)
+	return before, after
 end
 
 -- Top 10 du classement (vide si les DataStores sont indisponibles).

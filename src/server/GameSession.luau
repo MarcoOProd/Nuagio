@@ -75,6 +75,8 @@ function GameSession.makeView(self: Session): any
 	for _, p in view.players do
 		local profile = if p.isBot then nil else ProfileStore.get(p.id)
 		p.back = if profile then profile.back else "fer"
+		p.theme = if profile then profile.theme else nil
+		p.effect = if profile then profile.effect else nil
 		p.rank = if profile then Ranks.tierFor(profile.points).name else nil
 	end
 	return view

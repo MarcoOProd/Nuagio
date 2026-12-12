@@ -3,7 +3,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
-local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
+local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 
 local CardView = {}
@@ -28,7 +28,7 @@ function CardView.colorFor(value: number): (Color3, Color3)
 end
 
 local function cloudBack(card: GuiObject, backId: string?)
-	local style = Ranks.back(backId)
+	local style = Cosmetics.back(backId)
 	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	Ui.gradient(style.top, style.bottom, 90).Parent = card
 	-- Un petit nuage fait de trois bulles.

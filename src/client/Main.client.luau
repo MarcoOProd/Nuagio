@@ -12,6 +12,7 @@ local TweenService = game:GetService("TweenService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
+local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
@@ -37,6 +38,8 @@ local feedbackKind = "idee"
 local feedbackText = ""
 local feedbackList: { any }? = nil
 local feedbackShowDone = false
+local shopCategory = "back"
+local panelRefs: { [number]: GuiObject } = {} -- panneau de chaque joueur (bulles d'émotes)
 local refs = Animator.newRefs()
 local renderGen = 0
 local delayScoreboard = false
@@ -108,6 +111,17 @@ local function panel(props: { [string]: any }?): Frame
 		end
 	end
 	return Ui.new("Frame", base, { Ui.corner(16) })
+end
+
+-- Panneau d'un joueur avec son thème de grille.
+local function themed(frame: Frame, themeId: string?)
+	if themeId == nil or themeId == Cosmetics.DEFAULT_THEME then
+		return
+	end
+	local theme = Cosmetics.theme(themeId)
+	frame.BackgroundColor3 = Color3.new(1, 1, 1)
+	frame.BackgroundTransparency = 0.05
+	Ui.gradient(theme.top, theme.bottom, 90).Parent = frame
 end
 
 -- Libellés mis à jour chaque image (comptes à rebours).
@@ -435,13 +449,246 @@ local function renderCollection(area: Frame)
 		local canEquip = isUnlocked and not equipped
 		local label = if equipped then "Équipé" elseif isUnlocked then "Équiper" else "Verrouillé"
 		Ui.button(label, if canEquip then C.Good else C.Panel, if canEquip then function()
-			sendLobby("equipBack", { back = back.id })
+			sendLobby("equip", { id = back.id })
 		end else nil, {
 			Size = UDim2.new(0.46, 0, 0, 36),
 			Position = UDim2.new(0.48, 0, 1, -48),
 			AutoButtonColor = canEquip,
 			Parent = cell,
 		})
+	end
+end
+
+-- Objets cosmétiques -----------------------------------------------------------------
+
+local function canUse(id: string): boolean
+	return profile ~= nil and Cosmetics.canUse(profile, profile.hasPass == true, id)
+end
+
+local function isEquipped(id: string): boolean
+	if not profile then
+		return false
+	end
+	return profile.back == id or profile.theme == id or profile.effect == id
+end
+
+-- Petit aperçu d'un objet (dos, thème ou effet).
+local function itemPreview(parent: Instance, id: string, props: { [string]: any }): GuiObject
+	local category = Cosmetics.categoryOf(id)
+	if category == "back" then
+		local card = CardView.create({ up = false, gone = false }, props, nil, { back = id })
+		return card
+	end
+	local frame = Ui.new("TextButton", { Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1) }, { Ui.corner(10) })
+	for k, v in props do
+		(frame :: any)[k] = v
+	end
+	if category == "theme" then
+		local theme = Cosmetics.theme(id)
+		Ui.gradient(theme.top, theme.bottom, 90).Parent = frame
+		Ui.stroke(theme.accent, 2).Parent = frame
+		CardView.create({ up = true, gone = false, card = 4 }, {
+			Size = UDim2.fromScale(0.42, 0.7),
+			Position = UDim2.fromScale(0.5, 0.5),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			Parent = frame,
+		})
+	else
+		local effect = Cosmetics.effect(id)
+		frame.BackgroundColor3 = Color3.fromRGB(20, 25, 50)
+		for i = 1, 7 do
+			local angle = (i / 7) * math.pi * 2
+			local dot = Ui.new("Frame", {
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				Position = UDim2.fromScale(0.5 + math.cos(angle) * 0.3, 0.5 + math.sin(angle) * 0.3),
+				Size = UDim2.fromOffset(10, if effect.shape == "bar" then 22 else 10),
+				Rotation = if effect.shape == "diamond" or effect.shape == "star" then 45 else 0,
+				BackgroundColor3 = effect.colors[((i - 1) % #effect.colors) + 1],
+				BorderSizePixel = 0,
+				Parent = frame,
+			})
+			if effect.shape == "circle" then
+				Ui.round().Parent = dot
+			end
+		end
+		Ui.label("Clique pour voir", { Size = UDim2.new(1, 0, 0, 16), Position = UDim2.new(0, 0, 1, -18), TextColor3 = C.TextDim, MaxText = 12, Parent = frame })
+		frame.Activated:Connect(function()
+			Animator.preview(frame, id)
+		end)
+	end
+	frame.Parent = parent
+	return frame
+end
+
+-- Bouton sous un objet : Équipé / Équiper / prix en Robux / verrouillé.
+local function itemButton(parent: Instance, id: string, lockedText: string?, props: { [string]: any })
+	local text, color, onClick = lockedText or "Verrouillé", C.Panel, nil :: (() -> ())?
+	if isEquipped(id) then
+		text, color = "Équipé", C.Button
+	elseif canUse(id) then
+		text, color = "Équiper", C.Good
+		onClick = function()
+			sendLobby("equip", { id = id })
+		end
+	else
+		local item = Cosmetics.shopItem(id)
+		if item and lockedText == nil then
+			text, color = "R$ " .. item.price, C.Accent
+			onClick = function()
+				sendLobby("buy", { id = id })
+			end
+		end
+	end
+	local base = { AutoButtonColor = onClick ~= nil, Parent = parent, TextColor3 = if color == C.Good or color == C.Accent then Color3.fromRGB(40, 30, 0) else C.Text }
+	for k, v in props do
+		base[k] = v
+	end
+	Ui.button(text, color, onClick, base)
+end
+
+-- Onglet : boutique --------------------------------------------------------------------
+
+local SHOP_CATEGORIES = {
+	{ id = "back", name = "Dos de cartes" },
+	{ id = "theme", name = "Thèmes de grille" },
+	{ id = "effect", name = "Effets" },
+}
+
+local function renderShop(area: Frame)
+	local box = panel({ Size = UDim2.fromScale(1, 1), Parent = area })
+	Ui.padding(18).Parent = box
+	local bar = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 40), Parent = box })
+	Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left).Parent = bar
+	for i, cat in SHOP_CATEGORIES do
+		local selected = shopCategory == cat.id
+		Ui.button(cat.name, if selected then C.Accent else C.PanelLight, function()
+			shopCategory = cat.id
+			render()
+		end, { Size = UDim2.fromOffset(190, 40), LayoutOrder = i, TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text, Parent = bar })
+	end
+	Ui.label("Objets décoratifs uniquement : aucun avantage en jeu.", {
+		Size = UDim2.new(0.4, 0, 0, 20),
+		Position = UDim2.new(0.6, 0, 0, 10),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 14,
+		Parent = box,
+	})
+
+	local gridFrame = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -54), Position = UDim2.fromOffset(0, 54), Parent = box })
+	Ui.new("UIGridLayout", {
+		CellSize = UDim2.new(0.25, -12, 0.5, -12),
+		CellPadding = UDim2.fromOffset(12, 12),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = gridFrame,
+	})
+	local order = 0
+	local function addItem(id: string)
+		order += 1
+		local cell = panel({ BackgroundColor3 = C.PanelLight, LayoutOrder = order, Parent = gridFrame })
+		Ui.padding(10).Parent = cell
+		itemPreview(cell, id, { Size = UDim2.new(1, 0, 1, -76), Position = UDim2.fromScale(0.5, 0), AnchorPoint = Vector2.new(0.5, 0) })
+		Ui.label(Cosmetics.nameOf(id), { Size = UDim2.new(1, 0, 0, 22), Position = UDim2.new(0, 0, 1, -70), MaxText = 18, Parent = cell })
+		itemButton(cell, id, nil, { Size = UDim2.new(1, 0, 0, 38), Position = UDim2.new(0, 0, 1, -40) })
+	end
+	if shopCategory == "theme" then
+		addItem(Cosmetics.DEFAULT_THEME)
+	elseif shopCategory == "effect" then
+		addItem(Cosmetics.DEFAULT_EFFECT)
+	end
+	for _, item in Cosmetics.SHOP do
+		if item.category == shopCategory then
+			addItem(item.id)
+		end
+	end
+end
+
+-- Onglet : passe de saison -------------------------------------------------------------
+
+local function renderSeason(area: Frame)
+	local season = Cosmetics.SEASON
+	local xp = if profile and profile.seasonId == season.id then profile.seasonXp else 0
+	local level = Cosmetics.seasonLevel(xp)
+	local hasPass = profile ~= nil and profile.hasPass == true
+
+	local header = panel({ Size = UDim2.new(1, 0, 0, 110), Parent = area })
+	Ui.padding(14).Parent = header
+	Ui.label(season.name, { Size = UDim2.new(0.6, 0, 0, 32), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.Accent, MaxText = 28, Parent = header })
+	Ui.label("Niveau " .. level .. " / " .. Cosmetics.SEASON_MAX_LEVEL .. "   (" .. xp .. " XP)", {
+		Size = UDim2.new(0.6, 0, 0, 22),
+		Position = UDim2.fromOffset(0, 36),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		MaxText = 18,
+		Parent = header,
+	})
+	local bar = Ui.new("Frame", { Size = UDim2.new(0.6, 0, 0, 14), Position = UDim2.fromOffset(0, 66), BackgroundColor3 = C.PanelLight, Parent = header }, { Ui.round() })
+	local inLevel = if level >= Cosmetics.SEASON_MAX_LEVEL then 1 else (xp % season.xpPerLevel) / season.xpPerLevel
+	Ui.new("Frame", { Size = UDim2.fromScale(math.clamp(inLevel, 0.03, 1), 1), BackgroundColor3 = C.Accent, Parent = bar }, { Ui.round() })
+	Ui.label(string.format("+%d XP par partie, +%d si tu gagnes, +%d en classé", season.xpPerGame, season.xpWinBonus, season.xpRankedBonus), {
+		Size = UDim2.new(0.6, 0, 0, 16),
+		Position = UDim2.fromOffset(0, 84),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 14,
+		Parent = header,
+	})
+	if hasPass then
+		Ui.label("Passe premium actif", { Size = UDim2.new(0.36, 0, 0, 40), Position = UDim2.new(0.64, 0, 0, 20), TextColor3 = C.Good, MaxText = 24, Parent = header })
+	else
+		Ui.button("Passe premium  R$ " .. season.passPrice, C.Accent, function()
+			sendLobby("buy", { id = "seasonPass" })
+		end, { Size = UDim2.new(0.34, 0, 0, 52), Position = UDim2.new(0.66, 0, 0, 18), TextColor3 = Color3.fromRGB(60, 40, 0), Parent = header })
+	end
+
+	local track = Ui.new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, -120),
+		Position = UDim2.fromOffset(0, 120),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		ScrollingDirection = Enum.ScrollingDirection.X,
+		AutomaticCanvasSize = Enum.AutomaticSize.X,
+		CanvasSize = UDim2.new(),
+		Parent = area,
+	})
+	local layout = Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Top
+	layout.Parent = track
+	for _, entry in season.levels do
+		local reached = level >= entry.level
+		local column = panel({
+			BackgroundColor3 = if reached then C.PanelLight else C.Panel,
+			Size = UDim2.new(0, 170, 1, -14),
+			LayoutOrder = entry.level,
+			Parent = track,
+		})
+		if reached then
+			Ui.stroke(C.Accent, 2).Parent = column
+		end
+		Ui.padding(8).Parent = column
+		Ui.label("Niveau " .. entry.level, { Size = UDim2.new(1, 0, 0, 22), TextColor3 = if reached then C.Accent else C.TextDim, MaxText = 18, Parent = column })
+		local function reward(id: string?, premium: boolean, y: number)
+			local slot = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0.5, -20), Position = UDim2.new(0, 0, y, if y == 0 then 26 else 2), Parent = column })
+			Ui.label(if premium then "PREMIUM" else "GRATUIT", {
+				Size = UDim2.new(1, 0, 0, 14),
+				TextColor3 = if premium then C.Accent else C.Good,
+				MaxText = 12,
+				Parent = slot,
+			})
+			if not id then
+				Ui.label("-", { Size = UDim2.new(1, 0, 0.5, 0), Position = UDim2.fromScale(0, 0.25), TextColor3 = C.TextDim, Parent = slot })
+				return
+			end
+			local rewardId = id :: string
+			itemPreview(slot, rewardId, { Size = UDim2.new(1, 0, 1, -78), Position = UDim2.new(0.5, 0, 0, 16), AnchorPoint = Vector2.new(0.5, 0) })
+			Ui.label(Cosmetics.nameOf(rewardId), { Size = UDim2.new(1, 0, 0, 18), Position = UDim2.new(0, 0, 1, -60), MaxText = 15, Parent = slot })
+			local lockedText = if not reached then "Niveau " .. entry.level elseif premium and not hasPass then "Premium" else nil
+			itemButton(slot, rewardId, lockedText or "Verrouillé", { Size = UDim2.new(1, 0, 0, 34), Position = UDim2.new(0, 0, 1, -38) })
+		end
+		reward(entry.free, false, 0)
+		reward(entry.premium, true, 0.5)
 	end
 end
 
@@ -604,8 +851,10 @@ end
 local TABS = {
 	{ id = "play", name = "Jouer" },
 	{ id = "ranked", name = "Classé" },
-	{ id = "rules", name = "Règles" },
+	{ id = "season", name = "Saison" },
+	{ id = "shop", name = "Boutique" },
 	{ id = "collection", name = "Collection" },
+	{ id = "rules", name = "Règles" },
 	{ id = "feedback", name = "Idées & bugs" },
 }
 
@@ -651,7 +900,7 @@ local function renderMenu()
 			end
 			render()
 		end, {
-			Size = UDim2.fromOffset(160, 46),
+			Size = UDim2.fromOffset(150, 46),
 			LayoutOrder = i,
 			TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text,
 			Parent = bar,
@@ -667,6 +916,10 @@ local function renderMenu()
 		renderCollection(area)
 	elseif tab == "feedback" then
 		renderFeedback(area)
+	elseif tab == "shop" then
+		renderShop(area)
+	elseif tab == "season" then
+		renderSeason(area)
 	else
 		renderPlay(area)
 	end
@@ -1133,6 +1386,8 @@ local function renderGame(v: any)
 			LayoutOrder = i,
 			Parent = oppArea,
 		})
+		themed(box, p.theme)
+		panelRefs[p.id] = box
 		if isCurrent then
 			Ui.stroke(C.Accent, 3).Parent = box
 		end
@@ -1211,11 +1466,21 @@ local function renderGame(v: any)
 			BackgroundColor3 = if myTurn then C.PanelLight else C.Panel,
 			Parent = root,
 		})
+		themed(bottom, me.theme)
+		panelRefs[me.id] = bottom
 		if myTurn then
 			Ui.stroke(C.Accent, 3).Parent = bottom
 		end
+		-- Émotes gratuites
+		local emotes = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.5, -10, 0, 30), Position = UDim2.new(0.5, 0, 0, 4), Parent = bottom })
+		Ui.list(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Right).Parent = emotes
+		for index, emote in Cosmetics.EMOTES do
+			Ui.button(emote, C.Panel, function()
+				sendLobby("emote", { index = index })
+			end, { Size = UDim2.new(0, if utf8.len(emote) and (utf8.len(emote) :: number) <= 2 then 34 else 86, 1, 0), LayoutOrder = index, Parent = emotes })
+		end
 		Ui.label(displayName(me) .. "  |  Total " .. me.total .. "  |  Visible " .. me.visible, {
-			Size = UDim2.new(1, -20, 0, 26),
+			Size = UDim2.new(0.5, -20, 0, 26),
 			Position = UDim2.fromOffset(10, 6),
 			MaxText = 20,
 			Parent = bottom,
@@ -1275,6 +1540,7 @@ render = function()
 	Ui.clear(root)
 	table.clear(timerLabels)
 	refs = Animator.newRefs()
+	table.clear(panelRefs)
 	local room = lobby.myRoom
 	if view ~= nil and (view.phase == "gameEnd" or (room and room.status == "playing")) then
 		renderGame(view)
@@ -1384,6 +1650,39 @@ remotes.Feedback.OnClientEvent:Connect(function(data: any)
 	if tab == "feedback" and not lobby.myRoom and view == nil then
 		render()
 	end
+end)
+
+-- Bulle d'émote au-dessus du panneau du joueur.
+remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number)
+	local target = panelRefs[userId]
+	local emote = Cosmetics.EMOTES[index]
+	if not target or not emote or not target.Parent then
+		return
+	end
+	local origin = gui.AbsolutePosition
+	local pos = target.AbsolutePosition - origin
+	local bubble = Ui.label(emote, {
+		Size = UDim2.fromOffset(130, 40),
+		Position = UDim2.fromOffset(pos.X + target.AbsoluteSize.X / 2, pos.Y + 6),
+		AnchorPoint = Vector2.new(0.5, 1),
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 0,
+		TextColor3 = Color3.fromRGB(30, 40, 80),
+		ZIndex = 45,
+		MaxText = 26,
+		Parent = gui,
+	})
+	Ui.round().Parent = bubble
+	Ui.padding(4).Parent = bubble
+	local scale = Ui.new("UIScale", { Scale = 0.3, Parent = bubble })
+	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	task.delay(2.2, function()
+		local fade = TweenService:Create(bubble, TweenInfo.new(0.4), { BackgroundTransparency = 1, TextTransparency = 1, Position = bubble.Position - UDim2.fromOffset(0, 20) })
+		fade:Play()
+		fade.Completed:Connect(function()
+			bubble:Destroy()
+		end)
+	end)
 end)
 
 remotes.Invite.OnClientEvent:Connect(function(data: any)

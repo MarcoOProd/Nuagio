@@ -10,9 +10,11 @@ local TeleportService = game:GetService("TeleportService")
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
+local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
 local GameSession = require(script.Parent:WaitForChild("GameSession"))
 local ProfileStore = require(script.Parent:WaitForChild("ProfileStore"))
 local FeedbackStore = require(script.Parent:WaitForChild("FeedbackStore"))
+local ShopService = require(script.Parent:WaitForChild("ShopService"))
 
 type Seat = GameSession.Seat
 
@@ -224,9 +226,22 @@ end
 
 local function onGameEnd(room: Room, session: GameSession.Session)
 	local winners = session.state.winners or {}
+	local season = Cosmetics.SEASON
 	for _, p in session.state.players do
 		if not p.isBot then
-			ProfileStore.recordGame(p.id, table.find(winners, p.id) ~= nil)
+			local won = table.find(winners, p.id) ~= nil
+			ProfileStore.recordGame(p.id, won)
+			-- XP du passe de saison
+			local xp = season.xpPerGame + (if won then season.xpWinBonus else 0) + (if room.ranked then season.xpRankedBonus else 0)
+			local before, after = ProfileStore.addSeasonXp(p.id, xp)
+			local text = "+" .. xp .. " XP de saison"
+			if after > before then
+				text ..= "  |  Niveau " .. after .. " atteint ! (onglet Saison)"
+			end
+			local userId = p.id
+			task.delay(7, function()
+				notifyId(userId, text)
+			end)
 		end
 	end
 
@@ -584,10 +599,43 @@ function handlers.invitePlayer(player: Player, payload: any)
 	notify(player, "Invitation envoyée à " .. target.DisplayName .. ".")
 end
 
+function handlers.equip(player: Player, payload: any)
+	local id = if type(payload) == "table" then payload.id else nil
+	if type(id) ~= "string" or not ProfileStore.equip(player.UserId, id) then
+		notify(player, "Cet objet n'est pas encore débloqué.")
+	end
+end
+
 function handlers.equipBack(player: Player, payload: any)
-	local backId = if type(payload) == "table" then payload.back else nil
-	if type(backId) ~= "string" or not ProfileStore.equipBack(player.UserId, backId) then
-		notify(player, "Ce dos de carte n'est pas encore débloqué.")
+	handlers.equip(player, { id = if type(payload) == "table" then payload.back else nil })
+end
+
+function handlers.buy(player: Player, payload: any)
+	ShopService.prompt(player, if type(payload) == "table" then payload.id else nil)
+end
+
+-- Émotes gratuites pendant une partie (liste fixe : pas de texte libre).
+local lastEmote: { [number]: number } = {}
+function handlers.emote(player: Player, payload: any)
+	local index = if type(payload) == "table" then payload.index else nil
+	if type(index) ~= "number" or not Cosmetics.EMOTES[index] then
+		return
+	end
+	local nowClock = os.clock()
+	if lastEmote[player.UserId] and nowClock - lastEmote[player.UserId] < 1.5 then
+		return
+	end
+	lastEmote[player.UserId] = nowClock
+	local roomId = playerRoom[player.UserId]
+	local room = roomId and rooms[roomId]
+	if not room or room.status ~= "playing" then
+		return
+	end
+	for _, seat in room.seats do
+		local target = if seat.isBot then nil else Players:GetPlayerByUserId(seat.id)
+		if target then
+			remotes.Emote:FireClient(target, player.UserId, index)
+		end
 	end
 end
 
@@ -647,7 +695,7 @@ function handlers.refresh(player: Player)
 	if room and room.session and room.status == "playing" then
 		room.session:sendTo(player)
 	end
-	local profile = ProfileStore.get(player.UserId)
+	local profile = ProfileStore.public(player.UserId)
 	if profile then
 		remotes.Profile:FireClient(player, profile, ProfileStore.isSaved())
 	end
@@ -708,9 +756,10 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 	remotes = r
 
 	FeedbackStore.init()
-	ProfileStore.init(function(player, profile)
-		remotes.Profile:FireClient(player, profile, ProfileStore.isSaved())
+	ProfileStore.init(function(player)
+		remotes.Profile:FireClient(player, ProfileStore.public(player.UserId), ProfileStore.isSaved())
 	end)
+	ShopService.init(notify)
 
 	remotes.LobbyRequest.OnServerEvent:Connect(function(player: Player, action: any, payload: any)
 		if type(action) ~= "string" then
@@ -721,7 +770,8 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 			return
 		end
 		handler(player, payload)
-		if action ~= "leaderboard" and string.sub(action, 1, 8) ~= "feedback" and action ~= "sendFeedback" then
+		local quiet = action == "leaderboard" or action == "buy" or action == "emote" or action == "sendFeedback" or string.sub(action, 1, 8) == "feedback"
+		if not quiet then
 			broadcastLobby()
 		end
 	end)
@@ -740,9 +790,10 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 
 	local function onPlayerAdded(player: Player)
 		player:SetAttribute("NuagioAdmin", FeedbackStore.isAdmin(player))
-		local profile = ProfileStore.load(player)
+		ProfileStore.load(player)
+		ShopService.onPlayerReady(player)
 		if player.Parent then
-			remotes.Profile:FireClient(player, profile, ProfileStore.isSaved())
+			remotes.Profile:FireClient(player, ProfileStore.public(player.UserId), ProfileStore.isSaved())
 		end
 		broadcastLobby()
 		handleJoinData(player)
