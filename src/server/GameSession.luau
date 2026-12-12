@@ -26,6 +26,8 @@ export type GameStats = {
 	columns: number,
 	finishes: number,
 	finishWins: number,
+	lowRounds: number, -- manches à 5 points ou moins
+	specials: number, -- cartes Voleur / Bombe utilisées
 }
 
 export type Session = typeof(setmetatable(
@@ -93,7 +95,7 @@ function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) 
 		onEnd = onEnd,
 	}, GameSession)
 	for _, p in state.players do
-		self.stats[p.id] = { rounds = 0, roundSum = 0, bestRound = nil, columns = 0, finishes = 0, finishWins = 0 }
+		self.stats[p.id] = { rounds = 0, roundSum = 0, bestRound = nil, columns = 0, finishes = 0, finishWins = 0, lowRounds = 0, specials = 0 }
 	end
 	self:afterChange()
 	return self
@@ -176,6 +178,8 @@ function GameSession.collectStats(self: Session, events: { Rules.Event })
 		local st = if e.player then self.stats[e.player] else nil
 		if e.kind == "columnCleared" and st then
 			st.columns += 1
+		elseif (e.kind == "bomb" or e.kind == "steal") and st then
+			st.specials += 1
 		elseif e.kind == "finisherResult" and st then
 			st.finishes += 1
 			if e.success then
@@ -188,6 +192,9 @@ function GameSession.collectStats(self: Session, events: { Rules.Event })
 				if ps and score then
 					ps.rounds += 1
 					ps.roundSum += score
+					if score <= 5 then
+						ps.lowRounds += 1
+					end
 					ps.bestRound = if ps.bestRound == nil then score else math.min(ps.bestRound :: number, score)
 				end
 			end

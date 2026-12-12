@@ -413,6 +413,29 @@ test("carte spéciale défaussée : elle quitte la partie", function()
 	eq(#s.discard, before, "pas sur la défausse")
 end)
 
+test("défis quotidiens : 3 défis différents, stables pour un même jour", function()
+	local Challenges = require("./Challenges")
+	local seenIds = {}
+	for day = 20000, 20400 do
+		local defs = Challenges.forDay(day)
+		eq(#defs, Challenges.PER_DAY, "nombre de défis")
+		local groups = {}
+		for _, def in defs do
+			assert(not groups[def.group], "deux défis du même groupe")
+			groups[def.group] = true
+			seenIds[def.id] = true
+		end
+		eq(Challenges.forDay(day)[1].id, defs[1].id, "même tirage")
+	end
+	for _, def in Challenges.POOL do
+		assert(seenIds[def.id], "défi jamais tiré : " .. def.id)
+	end
+	local result = { won = true, mode = "eclair", ranked = false, columns = 2, lowRounds = 1 }
+	eq(Challenges.amount(Challenges.POOL[3], result), 1, "victoire")
+	eq(Challenges.amount(Challenges.POOL[5], result), 2, "colonnes")
+	eq(Challenges.dayOf(86400 - 3600), 1, "minuit à Paris")
+end)
+
 print(string.format("%d réussis, %d échoués", passed, failed))
 if failed > 0 then
 	error("tests échoués")

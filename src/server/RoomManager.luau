@@ -260,7 +260,7 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 		if session:isMember(p.id) then
 			local won = table.find(winners, p.id) ~= nil
 			local st = session.stats[p.id]
-			ProfileStore.recordGame(p.id, {
+			local result: ProfileStore.GameResult = {
 				won = won,
 				place = session:placeOf(p.id),
 				players = count,
@@ -272,10 +272,20 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 				columns = if st then st.columns else 0,
 				finishes = if st then st.finishes else 0,
 				finishWins = if st then st.finishWins else 0,
-			})
+				lowRounds = if st then st.lowRounds else 0,
+				specials = if st then st.specials else 0,
+				mode = room.mode,
+			}
+			ProfileStore.recordGame(p.id, result)
+			-- Défis quotidiens réussis grâce à cette partie
+			local completed = ProfileStore.updateDaily(p.id, result)
+			local challengeXp = 0
+			for _, def in completed do
+				challengeXp += def.xp
+			end
 			-- XP du passe de saison
 			local xp = season.xpPerGame + (if won then season.xpWinBonus else 0) + (if room.ranked then season.xpRankedBonus else 0)
-			local before, after = ProfileStore.addSeasonXp(p.id, xp)
+			local before, after = ProfileStore.addSeasonXp(p.id, xp + challengeXp)
 			local text = "+" .. xp .. " XP de saison"
 			if after > before then
 				text ..= "  |  Niveau " .. after .. " atteint ! (onglet Saison)"
@@ -284,6 +294,11 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 			task.delay(7, function()
 				notifyId(userId, text)
 			end)
+			for i, def in completed do
+				task.delay(7 + 4 * i, function()
+					notifyId(userId, "Défi du jour réussi : " .. def.text .. "  (+" .. def.xp .. " XP)")
+				end)
+			end
 		end
 	end
 
@@ -812,9 +827,13 @@ end
 
 -- Émotes gratuites pendant une partie (liste fixe : pas de texte libre).
 local lastEmote: { [number]: number } = {}
+-- Émote ou phrase du chat rapide (payload.chat = true). Les phrases sont fixes :
+-- aucun texte libre ne circule, c'est sans risque pour les jeunes joueurs.
 function handlers.emote(player: Player, payload: any)
 	local index = if type(payload) == "table" then payload.index else nil
-	if type(index) ~= "number" or not Cosmetics.EMOTES[index] then
+	local isChat = type(payload) == "table" and payload.chat == true
+	local list = if isChat then Cosmetics.QUICK_CHAT else Cosmetics.EMOTES
+	if type(index) ~= "number" or not list[index] then
 		return
 	end
 	local nowClock = os.clock()
@@ -830,7 +849,7 @@ function handlers.emote(player: Player, payload: any)
 	for _, seat in room.seats do
 		local target = if seat.isBot then nil else Players:GetPlayerByUserId(seat.id)
 		if target then
-			remotes.Emote:FireClient(target, player.UserId, index)
+			remotes.Emote:FireClient(target, player.UserId, index, isChat)
 		end
 	end
 end

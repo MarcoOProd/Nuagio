@@ -177,6 +177,14 @@ Si un joueur perd la connexion ou ferme le jeu pendant une partie, sa place est 
 - Quand un joueur a retourné toutes ses cartes, chacun des autres joue **un dernier tour**. Ensuite, on révèle tout et on compte.
 - La partie s'arrête quand un joueur atteint **100 points**. Le plus petit total gagne.
 
+### Chat rapide
+
+En partie, le bouton **Chat** (ou **LB / L1** à la manette) ouvre 12 phrases toutes faites (« Bien joué ! », « On en refait une ? »...). Elles s'affichent dans une bulle au-dessus du joueur. Il n'y a aucun texte libre : c'est sans risque pour les jeunes joueurs, comme les émotes. Les phrases se modifient dans `Cosmetics.QUICK_CHAT`.
+
+### Défis quotidiens
+
+Chaque jour, 3 défis (les mêmes pour tous les joueurs) tirés dans une liste de 10 : jouer 3 parties, gagner, aligner 3 colonnes, faire une manche à 5 points ou moins, utiliser des cartes Voleur ou Bombe... Chaque défi réussi donne de **40 à 90 XP de saison**, avec un message à la fin de la partie. Ils se voient dans l'onglet **Saison** > **Défis du jour** et changent à minuit (heure de Paris en hiver, 1 h du matin en été). La liste et les récompenses sont dans `src/shared/Challenges.luau`.
+
 ### Modes de jeu
 
 Le mode se choisit dans l'onglet **Jouer** (flèches < >) pour la partie rapide et les tables créées. L'hôte d'une table peut aussi le changer avant de lancer. Le mode classé reste toujours en Classique. Tous les réglages sont dans `src/shared/Modes.luau`.
@@ -231,6 +239,7 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
 | `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
 | `src/shared/Modes.luau` | ReplicatedStorage.Shared | Modes de jeu : éclair, grande grille, Stealer & Bomber |
+| `src/shared/Challenges.luau` | ReplicatedStorage.Shared | Défis quotidiens |
 | `src/shared/Cosmetics.luau` | ReplicatedStorage.Shared | Boutique, thèmes, effets, émotes, passe de saison |
 | `src/shared/Ranks.luau` | ReplicatedStorage.Shared | Rangs, points de classement, dos de cartes |
 | `src/server/ShopService.luau` | ServerScriptService.Server | Achats Robux et passe de saison (MarketplaceService) |

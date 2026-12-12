@@ -249,6 +249,22 @@ function Cosmetics.canUse(profile: any, hasPass: boolean, id: string): boolean
 end
 
 -- Émotes gratuites (pendant une partie).
+-- Chat rapide : phrases toutes faites (gratuites, pas de texte libre).
+Cosmetics.QUICK_CHAT = {
+	"Bonne chance à tous !",
+	"Bien joué !",
+	"Merci !",
+	"Joli coup !",
+	"Oh non, ma colonne !",
+	"Je vais gagner cette manche !",
+	"C'est serré !",
+	"Je réfléchis...",
+	"Dépêche-toi un peu !",
+	"Désolé !",
+	"Bravo au gagnant !",
+	"On en refait une ?",
+}
+
 Cosmetics.EMOTES = { "👍", "😂", "😮", "😅", "GG !", "Bien joué !", "Aïe...", "Oups !" }
 
 return Cosmetics

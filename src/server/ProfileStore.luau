@@ -10,6 +10,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 
 local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
 local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
+local Challenges = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Challenges"))
 
 local ProfileStore = {}
 
@@ -41,6 +42,8 @@ export type Profile = {
 	streak: number, -- victoires d'affilée en cours
 	bestStreak: number,
 	history: { any }, -- 10 dernières parties
+	dailyDay: number, -- jour des défis en cours (Challenges.dayOf)
+	dailyProgress: { [string]: number }, -- avancement de chaque défi du jour
 }
 
 local NO_RECORD = 9999
@@ -87,6 +90,8 @@ local function default(): Profile
 		streak = 0,
 		bestStreak = 0,
 		history = {},
+		dailyDay = 0,
+		dailyProgress = {},
 	}
 end
 
@@ -306,6 +311,9 @@ export type GameResult = {
 	columns: number,
 	finishes: number,
 	finishWins: number,
+	lowRounds: number,
+	specials: number,
+	mode: string,
 }
 
 -- Fin d'une partie : victoires, séries, statistiques détaillées et historique.
@@ -344,6 +352,34 @@ function ProfileStore.recordGame(userId: number, result: GameResult)
 	end
 	ProfileStore.save(userId)
 	changed(userId)
+end
+
+-- Défis quotidiens : avance avec une partie terminée.
+-- Renvoie les défis réussis grâce à cette partie (l'XP est donnée par l'appelant).
+function ProfileStore.updateDaily(userId: number, result: GameResult): { Challenges.Def }
+	local profile = profiles[userId]
+	if not profile then
+		return {}
+	end
+	local today = Challenges.dayOf(os.time())
+	if profile.dailyDay ~= today then
+		profile.dailyDay = today
+		profile.dailyProgress = {}
+	end
+	local completed = {}
+	for _, def in Challenges.forDay(today) do
+		local before = profile.dailyProgress[def.id] or 0
+		if before < def.target then
+			local after = math.min(def.target, before + Challenges.amount(def, result :: any))
+			profile.dailyProgress[def.id] = after
+			if after >= def.target then
+				table.insert(completed, def)
+			end
+		end
+	end
+	ProfileStore.save(userId)
+	changed(userId)
+	return completed
 end
 
 -- Équipe un objet cosmétique (dos, thème ou effet) si le joueur y a droit.

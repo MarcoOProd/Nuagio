@@ -14,6 +14,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
 local Modes = require(Shared:WaitForChild("Modes"))
+local Challenges = require(Shared:WaitForChild("Challenges"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
@@ -43,6 +44,8 @@ local feedbackText = ""
 local feedbackList: { any }? = nil
 local feedbackShowDone = false
 local shopCategory = "back"
+local chatOpen = false -- panneau du chat rapide ouvert
+local seasonView = "rewards" -- onglet Saison : "rewards" | "daily"
 local playMode = Modes.DEFAULT -- mode choisi dans l'onglet Jouer
 local stealPick: { target: number, slot: number }? = nil -- Voleur : carte adverse choisie
 local curCols, curRows = Config.COLUMNS, Config.ROWS -- taille de grille de la partie affichée
@@ -745,11 +748,74 @@ local function renderSeason(area: Frame)
 		Parent = header,
 	})
 	if hasPass then
-		Ui.label("Passe premium actif", { Size = UDim2.new(0.36, 0, 0, 40), Position = UDim2.new(0.64, 0, 0, 20), TextColor3 = C.Good, MaxText = 24, Parent = header })
+		Ui.label("Passe premium actif", { Size = UDim2.new(0.34, 0, 0, 36), Position = UDim2.new(0.66, 0, 0, 0), TextColor3 = C.Good, MaxText = 22, Parent = header })
 	else
 		Ui.button("Passe premium  R$ " .. season.passPrice, C.Accent, function()
 			sendLobby("buy", { id = "seasonPass" })
-		end, { Size = UDim2.new(0.34, 0, 0, 52), Position = UDim2.new(0.66, 0, 0, 18), TextColor3 = Color3.fromRGB(60, 40, 0), Parent = header })
+		end, { Size = UDim2.new(0.34, 0, 0, 38), Position = UDim2.new(0.66, 0, 0, 0), TextColor3 = Color3.fromRGB(60, 40, 0), Parent = header })
+	end
+
+	-- Défis du jour : avancement (remis à zéro chaque jour).
+	local now = workspace:GetServerTimeNow()
+	local today = Challenges.dayOf(now)
+	local defs = Challenges.forDay(today)
+	local progress = if profile and profile.dailyDay == today and type(profile.dailyProgress) == "table" then profile.dailyProgress else {}
+	local doneCount = 0
+	for _, def in defs do
+		if (progress[def.id] or 0) >= def.target then
+			doneCount += 1
+		end
+	end
+	local showDaily = seasonView == "daily"
+	Ui.button(if showDaily then "Voir les récompenses" else "Défis du jour (" .. doneCount .. "/" .. #defs .. ")", if showDaily then C.PanelLight else C.Good, function()
+		seasonView = if showDaily then "rewards" else "daily"
+		render()
+	end, {
+		Size = UDim2.new(0.34, 0, 0, 36),
+		Position = UDim2.new(0.66, 0, 0, 44),
+		TextColor3 = if showDaily then C.Text else Color3.fromRGB(20, 50, 30),
+		Nav = "seasonView",
+		Parent = header,
+	})
+
+	if showDaily then
+		local box = panel({ Size = UDim2.new(1, 0, 1, -120), Position = UDim2.fromOffset(0, 120), Parent = area })
+		Ui.padding(16).Parent = box
+		Ui.list(Enum.FillDirection.Vertical, 10).Parent = box
+		local left = Challenges.secondsLeft(now)
+		Ui.label(string.format("Nouveaux défis dans %d h %02d min. Ils sont les mêmes pour tous les joueurs.", left // 3600, (left % 3600) // 60), {
+			Size = UDim2.new(1, 0, 0, 22),
+			TextColor3 = C.TextDim,
+			Font = Ui.FontLight,
+			LayoutOrder = 0,
+			MaxText = 16,
+			Parent = box,
+		})
+		for i, def in defs do
+			local value = math.min(def.target, progress[def.id] or 0)
+			local done = value >= def.target
+			local row = panel({ BackgroundColor3 = if done then Color3.fromRGB(40, 95, 70) else C.PanelLight, Size = UDim2.new(1, 0, 0, 74), LayoutOrder = i, Parent = box })
+			Ui.padding(10).Parent = row
+			Ui.label(def.text, { Size = UDim2.new(0.72, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, Parent = row })
+			Ui.label(if done then "Réussi !" else "+" .. def.xp .. " XP", {
+				Size = UDim2.new(0.26, 0, 0, 26),
+				Position = UDim2.new(0.74, 0, 0, 0),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextColor3 = if done then C.Good else C.Accent,
+				MaxText = 20,
+				Parent = row,
+			})
+			local track = Ui.new("Frame", { Size = UDim2.new(0.82, 0, 0, 14), Position = UDim2.new(0, 0, 1, -16), BackgroundColor3 = C.Panel, Parent = row }, { Ui.round() })
+			Ui.new("Frame", { Size = UDim2.fromScale(math.clamp(value / def.target, 0.03, 1), 1), BackgroundColor3 = if done then C.Good else C.Accent, Parent = track }, { Ui.round() })
+			Ui.label(value .. " / " .. def.target, {
+				Size = UDim2.new(0.16, 0, 0, 20),
+				Position = UDim2.new(0.84, 0, 1, -20),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				MaxText = 16,
+				Parent = row,
+			})
+		end
+		return
 	end
 
 	local track = Ui.new("ScrollingFrame", {
@@ -1972,9 +2038,51 @@ local function renderGame(v: any)
 		-- Émotes gratuites
 		local emotes = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.5, -10, 0, 30), Position = UDim2.new(0.5, 0, 0, 4), Parent = bottom })
 		Ui.list(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Right).Parent = emotes
+		local function toggleChat()
+			chatOpen = not chatOpen
+			render()
+		end
+		Ui.button(if chatOpen then "Fermer" else "Chat", if chatOpen then C.Accent else C.ButtonAlt, toggleChat, {
+			Size = UDim2.new(0, 70, 1, 0),
+			LayoutOrder = 0,
+			Nav = "chatToggle",
+			TextColor3 = if chatOpen then Color3.fromRGB(60, 40, 0) else C.Text,
+			Parent = emotes,
+		})
+		padAction(Enum.KeyCode.ButtonL1, if chatOpen then "Fermer le chat" else "Chat rapide", function()
+			Sfx.play("click")
+			toggleChat()
+		end)
+		if chatOpen then
+			-- Phrases toutes faites, au-dessus de ma grille.
+			local chatPanel = panel({
+				Size = UDim2.fromOffset(560, 168),
+				Position = UDim2.new(1, -10, 0, -8),
+				AnchorPoint = Vector2.new(1, 1),
+				BackgroundTransparency = 0.02,
+				ZIndex = 30,
+				Parent = bottom,
+			})
+			Ui.stroke(C.Accent, 2).Parent = chatPanel
+			Ui.padding(8).Parent = chatPanel
+			Ui.new("UIGridLayout", {
+				CellSize = UDim2.new(1 / 3, -6, 0.25, -6),
+				CellPadding = UDim2.fromOffset(6, 6),
+				SortOrder = Enum.SortOrder.LayoutOrder,
+				Parent = chatPanel,
+			})
+			for index, phrase in Cosmetics.QUICK_CHAT do
+				Ui.button(phrase, C.PanelLight, function()
+					chatOpen = false
+					sendLobby("emote", { index = index, chat = true })
+					render()
+				end, { LayoutOrder = index, ZIndex = 31, Parent = chatPanel })
+			end
+			Gamepad.focus(chatPanel)
+		end
 		for index, emote in Cosmetics.EMOTES do
-			if isTouch and index > 5 then
-				break -- moins de boutons sur téléphone, mais plus gros
+			if index > (if isTouch then 4 else 6) then
+				break -- moins de boutons sur téléphone, mais plus gros (le reste est dans le chat)
 			end
 			Ui.button(emote, C.Panel, function()
 				sendLobby("emote", { index = index })
@@ -2068,6 +2176,9 @@ render = function()
 	refs = Animator.newRefs()
 	table.clear(panelRefs)
 	local room = lobby.myRoom
+	if view == nil then
+		chatOpen = false
+	end
 	if view ~= nil and (view.phase == "gameEnd" or (room and room.status == "playing")) then
 		renderGame(view)
 	elseif room then
@@ -2266,9 +2377,9 @@ remotes.Feedback.OnClientEvent:Connect(function(data: any)
 end)
 
 -- Bulle d'émote au-dessus du panneau du joueur.
-remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number)
+remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number, isChat: boolean?)
 	local target = panelRefs[userId]
-	local emote = Cosmetics.EMOTES[index]
+	local emote = if isChat then Cosmetics.QUICK_CHAT[index] else Cosmetics.EMOTES[index]
 	Sfx.play("pop")
 	if not target or not emote or not target.Parent then
 		return
@@ -2276,7 +2387,7 @@ remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number)
 	local origin = gui.AbsolutePosition
 	local pos = target.AbsolutePosition - origin
 	local bubble = Ui.label(emote, {
-		Size = UDim2.fromOffset(130, 40),
+		Size = UDim2.fromOffset(if isChat then 260 else 130, 40),
 		Position = UDim2.fromOffset(pos.X + target.AbsoluteSize.X / 2, pos.Y + 6),
 		AnchorPoint = Vector2.new(0.5, 1),
 		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
@@ -2290,7 +2401,7 @@ remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number)
 	Ui.padding(4).Parent = bubble
 	local scale = Ui.new("UIScale", { Scale = 0.3, Parent = bubble })
 	TweenService:Create(scale, TweenInfo.new(0.25, Enum.EasingStyle.Back), { Scale = 1 }):Play()
-	task.delay(2.2, function()
+	task.delay(if isChat then 3.2 else 2.2, function()
 		local fade = TweenService:Create(bubble, TweenInfo.new(0.4), { BackgroundTransparency = 1, TextTransparency = 1, Position = bubble.Position - UDim2.fromOffset(0, 20) })
 		fade:Play()
 		fade.Completed:Connect(function()
