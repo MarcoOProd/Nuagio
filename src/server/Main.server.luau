@@ -8,7 +8,9 @@ local World = require(script.Parent:WaitForChild("World"))
 -- Le jeu de cartes d'abord : une erreur dans le décor ne doit jamais l'empêcher de démarrer.
 RoomManager.init(Remotes.get())
 
-local ok, err = pcall(World.build)
+local ok, err: any = pcall(function()
+	World.build()
+end)
 if not ok then
 	warn("[Nuagio] Le décor n'a pas pu être construit entièrement :", err)
 end
