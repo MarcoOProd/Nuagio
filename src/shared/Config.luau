@@ -19,6 +19,11 @@ Config.SCORE_LIMIT = 100
 Config.PRISM = 99
 Config.PRISM_POINTS = 0
 
+-- Cartes spéciales du mode « Stealer & Bomber » (jamais posées dans une grille).
+Config.STEAL = 101 -- Voleur : échange une de tes cartes contre une carte visible d'un adversaire
+Config.BOMB = 102 -- Bombe : transforme une carte d'un adversaire en 12
+Config.BOMB_VALUE = 12
+
 -- Composition du paquet : { valeur, nombre d'exemplaires }. 165 cartes au total.
 -- Les « Éclats de givre » (valeurs négatives) sont rares et précieux.
 Config.DECK = {

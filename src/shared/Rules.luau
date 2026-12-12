@@ -4,6 +4,7 @@
 -- ensuite à chaque client une vue filtrée (les cartes cachées restent secrètes).
 
 local Config = require(script.Parent.Config)
+local Modes = require(script.Parent.Modes)
 
 local Rules = {}
 
@@ -35,7 +36,8 @@ export type State = {
 	round: number,
 	starter: number?,
 	winners: { number }?,
-	maxRounds: number?, -- tutoriel : la partie s'arrête après ce nombre de manches
+	maxRounds: number?, -- la partie s'arrête après ce nombre de manches (tutoriel, mode éclair)
+	mode: Modes.Mode,
 	events: { Event },
 	rand: (number) -> number,
 }
@@ -69,16 +71,16 @@ function Rules.buildDeck(rand: (number) -> number): { number }
 	return deck
 end
 
-function Rules.columnSlots(column: number): { number }
+function Rules.columnSlots(s: State, column: number): { number }
 	local slots = {}
-	for row = 0, Config.ROWS - 1 do
-		table.insert(slots, row * Config.COLUMNS + column)
+	for row = 0, s.mode.rows - 1 do
+		table.insert(slots, row * s.mode.columns + column)
 	end
 	return slots
 end
 
-function Rules.columnOf(slot: number): number
-	return ((slot - 1) % Config.COLUMNS) + 1
+function Rules.columnOf(s: State, slot: number): number
+	return ((slot - 1) % s.mode.columns) + 1
 end
 
 -- Vrai si les cartes forment une colonne « alignée » (même valeur,
@@ -149,7 +151,8 @@ Rules.findPlayer = findPlayer
 
 -- Partie et manches ---------------------------------------------------------
 
-function Rules.newGame(infos: { PlayerInfo }, rand: (number) -> number): State
+function Rules.newGame(infos: { PlayerInfo }, rand: (number) -> number, modeId: string?): State
+	local mode = Modes.get(modeId)
 	local players = {}
 	for _, info in infos do
 		table.insert(players, {
@@ -176,6 +179,8 @@ function Rules.newGame(infos: { PlayerInfo }, rand: (number) -> number): State
 		round = 0,
 		starter = nil,
 		winners = nil,
+		maxRounds = mode.maxRounds,
+		mode = mode,
 		events = {},
 		rand = rand,
 	}
@@ -195,12 +200,21 @@ function Rules.startRound(s: State)
 	for _, p in s.players do
 		p.grid = {}
 		p.roundScore = nil
-		p.revealsLeft = Config.INITIAL_REVEALS
-		for _ = 1, Config.GRID_SIZE do
+		p.revealsLeft = s.mode.reveals
+		for _ = 1, s.mode.columns * s.mode.rows do
 			table.insert(p.grid, { card = table.remove(s.deck) :: number, up = false, gone = false })
 		end
 	end
 	table.insert(s.discard, table.remove(s.deck) :: number)
+	-- Cartes spéciales : mélangées dans la pioche après la distribution.
+	if s.mode.specials then
+		for _, entry in s.mode.specials :: { { number } } do
+			for _ = 1, entry[2] do
+				table.insert(s.deck, entry[1])
+			end
+		end
+		shuffle(s.deck, s.rand)
+	end
 	emit(s, { kind = "roundStart", round = s.round })
 end
 
@@ -248,8 +262,8 @@ function Rules.initialReveal(s: State, id: number, slotIndex: number): (boolean,
 end
 
 local function checkColumns(s: State, p: Player)
-	for column = 1, Config.COLUMNS do
-		local slots = Rules.columnSlots(column)
+	for column = 1, s.mode.columns do
+		local slots = Rules.columnSlots(s, column)
 		local cards = {}
 		local complete = true
 		for _, index in slots do
@@ -306,7 +320,7 @@ local function endRound(s: State)
 	local gameOver = s.maxRounds ~= nil and s.round >= (s.maxRounds :: number)
 	for _, p in s.players do
 		p.total += p.roundScore :: number
-		if p.total >= Config.SCORE_LIMIT then
+		if p.total >= s.mode.scoreLimit then
 			gameOver = true
 		end
 	end
@@ -414,6 +428,9 @@ function Rules.replace(s: State, id: number, slotIndex: number): (boolean, strin
 	if drawn == nil then
 		return false, "Pioche d'abord une carte."
 	end
+	if Modes.isSpecial(drawn) then
+		return false, "Une carte spéciale ne se pose pas : utilise-la ou défausse-la."
+	end
 	local slot = p.grid[slotIndex]
 	if not slot or slot.gone then
 		return false, "Emplacement invalide."
@@ -450,14 +467,66 @@ function Rules.discardAndReveal(s: State, id: number, slotIndex: number?): (bool
 			return false, "Choisis une carte cachée à retourner."
 		end
 	end
-	table.insert(s.discard, drawn)
+	-- Une carte spéciale défaussée quitte la partie (elle ne va pas sur la défausse).
+	if not Modes.isSpecial(drawn) then
+		table.insert(s.discard, drawn)
+	end
 	s.drawn = nil
 	s.drawnFrom = nil
-	emit(s, { kind = "discard", player = id, card = drawn })
+	emit(s, { kind = "discard", player = id, card = drawn, special = Modes.isSpecial(drawn) })
 	if slot and not slot.up and not slot.gone then
 		slot.up = true
 		emit(s, { kind = "reveal", player = id, slot = slotIndex, card = slot.card })
 	end
+	endTurn(s)
+	return true
+end
+
+-- Utilise la carte spéciale piochée (mode Stealer & Bomber).
+-- Bombe : `slot` de l'adversaire `targetId` devient un 12 visible.
+-- Voleur : la carte visible `slot` de l'adversaire est échangée avec ta carte `mySlot`
+-- (les deux cartes finissent visibles).
+function Rules.useSpecial(s: State, id: number, targetId: number, slotIndex: number, mySlot: number?): (boolean, string?)
+	local p, err = checkTurn(s, id)
+	if not p then
+		return false, err
+	end
+	local drawn = s.drawn
+	if drawn == nil or not Modes.isSpecial(drawn) then
+		return false, "Tu n'as pas de carte spéciale en main."
+	end
+	local target = findPlayer(s, targetId)
+	if not target or target == p then
+		return false, "Choisis un adversaire."
+	end
+	local slot = target.grid[slotIndex]
+	if not slot or slot.gone then
+		return false, "Choisis une carte de l'adversaire."
+	end
+	if drawn == Config.BOMB then
+		local old = if slot.up then slot.card else nil
+		slot.card = Config.BOMB_VALUE
+		slot.up = true
+		emit(s, { kind = "bomb", player = id, target = targetId, slot = slotIndex, old = old, card = Config.BOMB_VALUE })
+		checkColumns(s, target)
+	else
+		if not slot.up then
+			return false, "Tu ne peux voler qu'une carte visible."
+		end
+		local mine = if mySlot then p.grid[mySlot] else nil
+		if not mine or mine.gone then
+			return false, "Choisis la carte de ta grille à échanger."
+		end
+		local stolen = slot.card
+		local given = mine.card
+		slot.card = given
+		mine.card = stolen
+		mine.up = true
+		emit(s, { kind = "steal", player = id, target = targetId, slot = slotIndex, mySlot = mySlot, card = stolen, given = given })
+		checkColumns(s, target)
+	end
+	s.drawn = nil
+	s.drawnFrom = nil
 	endTurn(s)
 	return true
 end
@@ -498,7 +567,11 @@ function Rules.view(s: State)
 		finisherId = if s.finisher then s.players[s.finisher].id else nil,
 		round = s.round,
 		winners = s.winners,
-		scoreLimit = Config.SCORE_LIMIT,
+		scoreLimit = s.mode.scoreLimit,
+		mode = s.mode.id,
+		columns = s.mode.columns,
+		rows = s.mode.rows,
+		maxRounds = s.maxRounds,
 	}
 end
 

@@ -2,6 +2,7 @@
 local Config = require("./Config")
 local Rules = require("./Rules")
 local Bot = require("./Bot")
+local Modes = require("./Modes")
 
 local passed, failed = 0, 0
 local function test(name: string, fn: () -> ())
@@ -88,7 +89,7 @@ test("une colonne identique disparaît", function()
 	s.phase = "turn"
 	s.current = 1
 	local p = s.players[1]
-	for _, i in Rules.columnSlots(2) do
+	for _, i in Rules.columnSlots(s, 2) do
 		p.grid[i].card = 7
 		p.grid[i].up = true
 	end
@@ -293,6 +294,123 @@ test("boutique et passe de saison cohérents", function()
 	assert(Cosmetics.canUse(tester, false, "galaxie"), "testeur : boutique")
 	assert(Cosmetics.canUse(tester, false, "s1_cristal"), "testeur : saison premium")
 	assert(not Cosmetics.canUse(tester, false, "grandmaster"), "testeur : pas les dos de rang")
+end)
+
+-- Joue une partie complète entre bots ; renvoie l'état final.
+local function playOut(n: number, seed: number, modeId: string?)
+	local s = Rules.newGame(infos(n), seeded(seed), modeId)
+	local steps = 0
+	local specialsUsed = 0
+	while s.phase ~= "gameEnd" do
+		steps += 1
+		assert(steps < 30000, "partie infinie (graine " .. seed .. ", mode " .. tostring(modeId) .. ")")
+		if s.phase == "roundEnd" then
+			Rules.startRound(s)
+		elseif s.phase == "reveal" then
+			for _, p in s.players do
+				while p.revealsLeft > 0 and s.phase == "reveal" do
+					assert(Bot.apply(s, p.id, Bot.decide(s, p.id) :: Bot.Action))
+				end
+			end
+		else
+			local id = s.players[s.current].id
+			local action = Bot.decide(s, id)
+			assert(action, "aucune action")
+			if (action :: Bot.Action).kind == "useSpecial" then
+				specialsUsed += 1
+			end
+			local ok, err = Bot.apply(s, id, action :: Bot.Action)
+			assert(ok, err)
+		end
+		-- Les cartes spéciales ne finissent jamais dans une grille ni sur la défausse.
+		for _, p in s.players do
+			for _, slot in p.grid do
+				assert(not Modes.isSpecial(slot.card), "carte spéciale dans une grille")
+			end
+		end
+		for _, card in s.discard do
+			assert(not Modes.isSpecial(card), "carte spéciale sur la défausse")
+		end
+	end
+	assert(s.winners and #s.winners >= 1)
+	return s, specialsUsed
+end
+
+test("chaque mode : parties complètes entre bots", function()
+	local used = 0
+	for _, mode in Modes.LIST do
+		for seed = 1, 12 do
+			local n = (seed % 7) + 2
+			local s, specials = playOut(n, seed * 31, mode.id)
+			eq(#s.players[1].grid, mode.columns * mode.rows, mode.id .. " taille de grille")
+			if mode.maxRounds then
+				assert(s.round <= mode.maxRounds, mode.id .. " trop de manches")
+			end
+			used += specials
+		end
+	end
+	assert(used > 0, "les bots n'utilisent jamais les cartes spéciales")
+end)
+
+test("le paquet suffit pour 8 joueurs en grande grille", function()
+	local s = Rules.newGame(infos(8), seeded(5), "grande")
+	eq(#s.players[8].grid, 18)
+	assert(#s.deck > 5, "pioche trop petite")
+end)
+
+test("Bombe : la carte visée devient un 12", function()
+	local s = Rules.newGame(infos(2), seeded(6), "stealer")
+	s.phase = "turn"
+	s.current = 1
+	s.drawn = Config.BOMB
+	s.drawnFrom = "deck"
+	local target = s.players[2]
+	target.grid[1].card = -3
+	target.grid[1].up = true
+	assert(not Rules.replace(s, -1, 1), "une carte spéciale ne se pose pas")
+	assert(Rules.useSpecial(s, -1, -2, 1))
+	eq(target.grid[1].card, 12)
+	assert(target.grid[1].up)
+	eq(s.drawn, nil)
+	eq(s.players[s.current].id, -2, "tour suivant")
+end)
+
+test("Voleur : échange avec une carte visible seulement", function()
+	local s = Rules.newGame(infos(2), seeded(7), "stealer")
+	s.phase = "turn"
+	s.current = 1
+	s.drawn = Config.STEAL
+	s.drawnFrom = "deck"
+	local me, target = s.players[1], s.players[2]
+	target.grid[3].up = false
+	assert(not Rules.useSpecial(s, -1, -2, 3, 1), "carte cachée")
+	target.grid[4].card = -2
+	target.grid[4].up = true
+	me.grid[5].card = 11
+	me.grid[5].up = false
+	assert(Rules.useSpecial(s, -1, -2, 4, 5))
+	eq(me.grid[5].card, -2)
+	assert(me.grid[5].up)
+	eq(target.grid[4].card, 11)
+	assert(not Rules.useSpecial(s, -2, -2, 4, 5), "pas soi-même")
+end)
+
+test("carte spéciale défaussée : elle quitte la partie", function()
+	local s = Rules.newGame(infos(2), seeded(8), "stealer")
+	s.phase = "turn"
+	s.current = 1
+	s.drawn = Config.STEAL
+	s.drawnFrom = "deck"
+	local before = #s.discard
+	local hidden = nil
+	for i, slot in s.players[1].grid do
+		if not slot.up then
+			hidden = i
+			break
+		end
+	end
+	assert(Rules.discardAndReveal(s, -1, hidden))
+	eq(#s.discard, before, "pas sur la défausse")
 end)
 
 print(string.format("%d réussis, %d échoués", passed, failed))

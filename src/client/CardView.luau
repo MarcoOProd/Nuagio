@@ -60,7 +60,84 @@ local function cloudBack(card: GuiObject, backId: string?)
 	end
 end
 
+-- Cartes spéciales (mode Stealer & Bomber), dessinées avec des formes simples.
+local function specialFace(card: GuiObject, value: number)
+	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	local isBomb = value == Config.BOMB
+	if isBomb then
+		Ui.gradient(Color3.fromRGB(255, 150, 60), Color3.fromRGB(170, 30, 40), 90).Parent = card
+		-- Bombe : une boule sombre et une mèche allumée.
+		Ui.new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(35, 30, 45),
+			Size = UDim2.fromScale(0.5, 0.5),
+			SizeConstraint = Enum.SizeConstraint.RelativeXX,
+			Position = UDim2.fromScale(0.5, 0.42),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { Ui.round() })
+		Ui.new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(120, 90, 60),
+			Size = UDim2.fromScale(0.05, 0.12),
+			Position = UDim2.fromScale(0.62, 0.17),
+			Rotation = 30,
+			BorderSizePixel = 0,
+			Parent = card,
+		})
+		Ui.new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 230, 90),
+			Size = UDim2.fromScale(0.12, 0.12),
+			SizeConstraint = Enum.SizeConstraint.RelativeXX,
+			Position = UDim2.fromScale(0.68, 0.1),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { Ui.round() })
+	else
+		Ui.gradient(Color3.fromRGB(90, 220, 200), Color3.fromRGB(30, 60, 90), 90).Parent = card
+		-- Voleur : un loup (bandeau sombre avec deux yeux).
+		local mask = Ui.new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(25, 25, 40),
+			Size = UDim2.fromScale(0.8, 0.18),
+			Position = UDim2.fromScale(0.5, 0.4),
+			AnchorPoint = Vector2.new(0.5, 0.5),
+			BorderSizePixel = 0,
+			Parent = card,
+		}, { Ui.round() })
+		for _, x in { 0.3, 0.7 } do
+			Ui.new("Frame", {
+				BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+				Size = UDim2.fromScale(0.16, 0.5),
+				Position = UDim2.fromScale(x, 0.5),
+				AnchorPoint = Vector2.new(0.5, 0.5),
+				BorderSizePixel = 0,
+				Parent = mask,
+			}, { Ui.round() })
+		end
+	end
+	Ui.label(if isBomb then "BOMBE" else "VOLEUR", {
+		Size = UDim2.fromScale(0.94, 0.18),
+		Position = UDim2.fromScale(0.03, 0.66),
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextStrokeTransparency = 0.3,
+		MaxText = 20,
+		Parent = card,
+	})
+	Ui.label(if isBomb then "carte -> 12" else "échange", {
+		Size = UDim2.fromScale(0.9, 0.12),
+		Position = UDim2.fromScale(0.05, 0.84),
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		Font = Ui.FontLight,
+		MaxText = 14,
+		Parent = card,
+	})
+end
+
 local function crystalFace(card: GuiObject, value: number)
+	if value == Config.STEAL or value == Config.BOMB then
+		specialFace(card, value)
+		return
+	end
 	if value == Config.PRISM then
 		card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 		Ui.new("UIGradient", {

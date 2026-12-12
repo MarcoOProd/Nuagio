@@ -13,6 +13,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
+local Modes = require(Shared:WaitForChild("Modes"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
@@ -42,6 +43,9 @@ local feedbackText = ""
 local feedbackList: { any }? = nil
 local feedbackShowDone = false
 local shopCategory = "back"
+local playMode = Modes.DEFAULT -- mode choisi dans l'onglet Jouer
+local stealPick: { target: number, slot: number }? = nil -- Voleur : carte adverse choisie
+local curCols, curRows = Config.COLUMNS, Config.ROWS -- taille de grille de la partie affichée
 local panelRefs: { [number]: GuiObject } = {} -- panneau de chaque joueur (bulles d'émotes)
 local refs = Animator.newRefs()
 local renderGen = 0
@@ -157,6 +161,11 @@ end
 
 local function sendGame(kind: string, slot: number?)
 	remotes.GameAction:FireServer({ kind = kind, slot = slot })
+end
+
+local function sendSpecial(target: number, slot: number, mySlot: number?)
+	stealPick = nil
+	remotes.GameAction:FireServer({ kind = "useSpecial", target = target, slot = slot, mySlot = mySlot })
 end
 
 local function panel(props: { [string]: any }?): Frame
@@ -278,6 +287,15 @@ local function renderRules(area: Frame)
 	section(scroll, 7, "Fin de manche", "Quand un joueur a retourné toutes ses cartes, chacun des autres joue un dernier tour. Ensuite, toutes les cartes sont révélées et on compte les points.", 100)
 	local bonusText = if Config.FINISHER_BONUS < 0 then " S'il a le plus petit score, il gagne " .. Config.FINISHER_BONUS .. " points." else ""
 	section(scroll, 8, "Pari du Voyageur", "Celui qui termine la manche prend +" .. Config.FINISHER_PENALTY .. " points s'il n'a pas strictement le plus petit score de la manche." .. bonusText .. " Ne termine pas trop tôt !", 100)
+	local modeLines = {}
+	for _, m in Modes.LIST do
+		table.insert(modeLines, m.name .. " : " .. m.short)
+	end
+	section(scroll, 10, "Modes de jeu", table.concat(modeLines, "\n") .. "\nVoleur : échange une de tes cartes contre une carte visible d'un adversaire. Bombe : une carte d'un adversaire devient un 12. Si tu ne veux pas t'en servir, défausse-la et retourne une carte.", 230)
+	exampleCards(scroll, 11, "Cartes spéciales du mode Stealer & Bomber (jamais posées dans ta grille).", {
+		{ up = true, gone = false, card = Config.STEAL },
+		{ up = true, gone = false, card = Config.BOMB },
+	})
 	section(scroll, 9, "Mode classé", "Les parties classées se jouent entre vrais joueurs. Ta place rapporte des points de classement (de +" .. Ranks.WIN_POINTS .. " pour le 1er à " .. Ranks.LAST_POINTS .. " pour le dernier). Abandonner coûte " .. Ranks.LEAVE_POINTS .. " points. Chaque nouveau rang débloque un dos de carte.", 120)
 end
 
@@ -285,36 +303,66 @@ end
 
 local function renderPlay(area: Frame)
 	local left = panel({ Size = UDim2.new(0.44, -10, 1, 0), Parent = area })
-	Ui.padding(18).Parent = left
-	Ui.list(Enum.FillDirection.Vertical, 12).Parent = left
+	Ui.padding(16).Parent = left
+	Ui.list(Enum.FillDirection.Vertical, 8).Parent = left
+
+	-- Choix du mode de jeu (pour la partie rapide et les tables créées).
+	local mode = Modes.get(playMode)
+	local modeIndex = table.find(Modes.LIST, mode) or 1
+	local function cycleMode(delta: number)
+		local index = (modeIndex - 1 + delta) % #Modes.LIST + 1
+		playMode = Modes.LIST[index].id
+		render()
+	end
+	local modeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 1, Parent = left })
+	Ui.button("<", C.PanelLight, function()
+		cycleMode(-1)
+	end, { Size = UDim2.fromOffset(44, 44), Nav = "modePrev", Parent = modeRow })
+	Ui.label("Mode : " .. mode.name, {
+		Size = UDim2.new(1, -100, 1, -8),
+		Position = UDim2.fromOffset(50, 4),
+		TextColor3 = C.Accent,
+		MaxText = 22,
+		Parent = modeRow,
+	})
+	Ui.button(">", C.PanelLight, function()
+		cycleMode(1)
+	end, { Size = UDim2.fromOffset(44, 44), Position = UDim2.new(1, -44, 0, 0), Nav = "modeNext", Parent = modeRow })
+	Ui.label(mode.short, {
+		Size = UDim2.new(1, 0, 0, 34),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		TextWrapped = true,
+		LayoutOrder = 2,
+		MaxText = 15,
+		Parent = left,
+	})
 
 	Ui.button("Partie rapide", C.Good, function()
-		sendLobby("quick")
-	end, { Size = UDim2.new(1, 0, 0, 56), LayoutOrder = 1, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = left })
+		sendLobby("quick", { mode = playMode })
+	end, { Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 3, TextColor3 = Color3.fromRGB(20, 50, 30), NavDefault = true, Parent = left })
 
-	Ui.label("Créer une table", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
-
-	local sizeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 3, Parent = left })
-	Ui.list(Enum.FillDirection.Horizontal, 10).Parent = sizeRow
+	local sizeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 4, Parent = left })
+	Ui.list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left).Parent = sizeRow
 	Ui.button("-", C.PanelLight, function()
 		createSize = math.max(Config.MIN_PLAYERS, createSize - 1)
 		render()
 	end, { Size = UDim2.fromOffset(44, 44), LayoutOrder = 1, Parent = sizeRow })
-	Ui.label(createSize .. " joueurs", { Size = UDim2.fromOffset(130, 40), LayoutOrder = 2, MaxText = 22, Parent = sizeRow })
+	Ui.label(createSize .. " joueurs", { Size = UDim2.fromOffset(100, 40), LayoutOrder = 2, MaxText = 20, Parent = sizeRow })
 	Ui.button("+", C.PanelLight, function()
 		createSize = math.min(Config.MAX_PLAYERS, createSize + 1)
 		render()
 	end, { Size = UDim2.fromOffset(44, 44), LayoutOrder = 3, Parent = sizeRow })
-	Ui.button(if createPrivate then "Privée (sur invitation)" else "Publique", if createPrivate then C.ButtonAlt else C.PanelLight, function()
+	Ui.button(if createPrivate then "Privée" else "Publique", if createPrivate then C.ButtonAlt else C.PanelLight, function()
 		createPrivate = not createPrivate
 		render()
-	end, { Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 4, Parent = left })
+	end, { Size = UDim2.new(1, -220, 1, 0), LayoutOrder = 4, Nav = "privacy", Parent = sizeRow })
 
 	Ui.button("Créer la table", C.Button, function()
-		sendLobby("create", { maxPlayers = createSize, private = createPrivate })
-	end, { Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 5, Parent = left })
+		sendLobby("create", { maxPlayers = createSize, private = createPrivate, mode = playMode })
+	end, { Size = UDim2.new(1, 0, 0, 46), LayoutOrder = 5, Parent = left })
 
-	Ui.label("Rejoindre avec un code", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
+	Ui.label("Rejoindre avec un code", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 22), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
 	local codeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 7, Parent = left })
 	local box = Ui.new("TextBox", {
 		Size = UDim2.new(0.55, 0, 1, 0),
@@ -355,7 +403,8 @@ local function renderPlay(area: Frame)
 		if room.status == "waiting" then
 			count += 1
 			local row = panel({ BackgroundColor3 = C.PanelLight, Size = UDim2.new(1, -10, 0, 54), LayoutOrder = room.id, Parent = scroll })
-			Ui.label(room.name .. "  (" .. #room.seats .. "/" .. room.maxPlayers .. ")", {
+			local modeName = if room.mode and room.mode ~= Modes.DEFAULT then "  [" .. Modes.get(room.mode).name .. "]" else ""
+			Ui.label(room.name .. "  (" .. #room.seats .. "/" .. room.maxPlayers .. ")" .. modeName, {
 				Size = UDim2.new(0.62, 0, 1, -16),
 				Position = UDim2.fromOffset(12, 8),
 				TextXAlignment = Enum.TextXAlignment.Left,
@@ -1256,8 +1305,23 @@ local function renderRoom(room: any)
 	end
 
 	if not room.ranked and room.code then
+		local roomMode = Modes.get(room.mode)
+		if isHost then
+			local index = table.find(Modes.LIST, roomMode) or 1
+			Ui.button("Mode : " .. roomMode.name .. "  (changer)", C.PanelLight, function()
+				sendLobby("setMode", { mode = Modes.LIST[index % #Modes.LIST + 1].id })
+			end, { Size = UDim2.new(0.5, 0, 0, 30), Position = UDim2.new(0.5, 0, 0, 72), Nav = "roomMode", Parent = main })
+		else
+			Ui.label("Mode : " .. roomMode.name, {
+				Size = UDim2.new(0.5, 0, 0, 28),
+				Position = UDim2.new(0.5, 0, 0, 72),
+				TextColor3 = C.Accent,
+				MaxText = 20,
+				Parent = main,
+			})
+		end
 		Ui.label("Code de la table : " .. room.code .. (if room.private then "   (privée)" else "   (publique)"), {
-			Size = UDim2.new(1, 0, 0, 28),
+			Size = UDim2.new(0.5, -8, 0, 28),
 			Position = UDim2.fromOffset(0, 72),
 			TextColor3 = C.Text,
 			MaxText = 22,
@@ -1452,13 +1516,13 @@ local function grid(parent: Instance, p: any, cardWidth: number, selectable: ((n
 	local cardHeight = cardWidth / 0.72
 	local frame = Ui.new("Frame", {
 		BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(cardWidth * Config.COLUMNS + 6 * (Config.COLUMNS - 1), cardHeight * Config.ROWS + 6 * (Config.ROWS - 1)),
+		Size = UDim2.fromOffset(cardWidth * curCols + 6 * (curCols - 1), cardHeight * curRows + 6 * (curRows - 1)),
 		Parent = parent,
 	})
 	Ui.new("UIGridLayout", {
 		CellSize = UDim2.fromOffset(cardWidth, cardHeight),
 		CellPadding = UDim2.fromOffset(6, 6),
-		FillDirectionMaxCells = Config.COLUMNS,
+		FillDirectionMaxCells = curCols,
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = frame,
 	})
@@ -1476,7 +1540,10 @@ local function grid(parent: Instance, p: any, cardWidth: number, selectable: ((n
 		if clickable then
 			CardView.highlight(card)
 		end
-		card:SetAttribute("Nav", "slot" .. i)
+		card:SetAttribute("Nav", (if p.id == player.UserId then "slot" else "opp" .. p.id .. "_") .. i)
+		if stealPick and stealPick.target == p.id and stealPick.slot == i then
+			CardView.highlight(card, Color3.fromRGB(90, 220, 200))
+		end
 		refs.slots[p.id][i] = card
 	end
 	return frame
@@ -1592,6 +1659,13 @@ local function statusText(v: any, me: any): string
 			return prefix .. "Choisis la carte de ta grille à remplacer."
 		elseif discardMode then
 			return prefix .. "Choisis une carte cachée à retourner."
+		elseif v.drawn == Config.BOMB then
+			return prefix .. "BOMBE ! Choisis une carte d'un adversaire : elle deviendra un 12."
+		elseif v.drawn == Config.STEAL then
+			if stealPick then
+				return prefix .. "Choisis la carte de ta grille à donner en échange."
+			end
+			return prefix .. "VOLEUR ! Choisis une carte visible d'un adversaire à voler."
 		end
 		return prefix .. "Remplace une de tes cartes, ou défausse la carte piochée."
 	end
@@ -1687,12 +1761,21 @@ local function renderGame(v: any)
 	if not myTurn or v.drawnFrom ~= "deck" then
 		discardMode = false
 	end
+	curCols = v.columns or Config.COLUMNS
+	curRows = v.rows or Config.ROWS
+	-- Carte spéciale en main (mode Stealer & Bomber).
+	local special = if myTurn and Modes.isSpecial(v.drawn) then v.drawn else nil
+	if special ~= Config.STEAL or discardMode then
+		stealPick = nil
+	end
 	local currentPlayer = playerById(v, v.currentId)
 	local currentBack = if currentPlayer then currentPlayer.back else nil
 
 	-- Barre du haut
 	local top = panel({ Size = UDim2.new(1, -20, 0, 46), Position = UDim2.fromOffset(10, 10), Parent = root })
-	Ui.label("Manche " .. v.round .. "  |  Limite " .. v.scoreLimit .. " pts", {
+	local mode = Modes.get(v.mode)
+	local roundText = "Manche " .. v.round .. (if v.maxRounds and not v.tutorial then "/" .. v.maxRounds else "")
+	Ui.label((if mode.id ~= Modes.DEFAULT and not v.tutorial then mode.name .. "  |  " else "") .. roundText .. "  |  Limite " .. v.scoreLimit .. " pts", {
 		Size = UDim2.new(0.24, 0, 1, -12),
 		Position = UDim2.fromOffset(14, 6),
 		TextXAlignment = Enum.TextXAlignment.Left,
@@ -1730,8 +1813,9 @@ local function renderGame(v: any)
 	Ui.list(Enum.FillDirection.Horizontal, 8).Parent = oppArea
 	local viewport = canvasSize()
 	local oppWidth = math.min(220, (viewport.X - 40) / math.max(1, #others) - 8)
-	local miniCard = math.clamp((oppWidth - 30) / Config.COLUMNS, 14, 34)
-	miniCard = math.min(miniCard, (viewport.Y * 0.3 - 60) / Config.ROWS * 0.72 - 4)
+	local miniCard = math.clamp((oppWidth - 30) / curCols, 14, 34)
+	miniCard = math.min(miniCard, (viewport.Y * 0.3 - 60) / curRows * 0.72 - 4)
+	local oppDefaultGiven = false
 	for i, p in others do
 		local isCurrent = v.phase == "turn" and p.id == v.currentId
 		local box = panel({
@@ -1754,7 +1838,38 @@ local function renderGame(v: any)
 			MaxText = 13,
 			Parent = box,
 		})
-		local g = grid(box, p, miniCard)
+		-- Bombe : n'importe quelle carte adverse. Voleur : une carte adverse visible.
+		local oppSelectable: ((number, any) -> boolean)? = nil
+		local oppClick: ((number) -> ())? = nil
+		if special and not discardMode then
+			oppSelectable = function(_i: number, slot: any): boolean
+				if slot.gone then
+					return false
+				end
+				return special == Config.BOMB or slot.up
+			end
+			oppClick = function(i: number)
+				if special == Config.BOMB then
+					sendSpecial(p.id, i)
+				else
+					stealPick = { target = p.id, slot = i }
+					render()
+				end
+			end
+		end
+		local g = grid(box, p, miniCard, oppSelectable, oppClick)
+		if oppSelectable and not stealPick then
+			for i, slot in p.grid do
+				if oppSelectable(i, slot) then
+					local card = refs.slots[p.id] and refs.slots[p.id][i]
+					if card and not oppDefaultGiven then
+						card:SetAttribute("NavDefault", true)
+						oppDefaultGiven = true
+					end
+					break
+				end
+			end
+		end
 		g.Position = UDim2.new(0.5, 0, 0, 44)
 		g.AnchorPoint = Vector2.new(0.5, 0)
 	end
@@ -1819,13 +1934,14 @@ local function renderGame(v: any)
 				discardMode = not discardMode
 				render()
 			end
-			Ui.button(if discardMode then "Annuler" else "Défausser", if discardMode then C.PanelLight else C.Bad, toggleDiscard, {
+			local discardLabel = if discardMode then "Annuler" elseif special then "Ne pas l'utiliser" else "Défausser"
+			Ui.button(discardLabel, if discardMode then C.PanelLight else C.Bad, toggleDiscard, {
 				Size = UDim2.new(0, 150, 0, 46),
 				Position = UDim2.new(0, 104, 0.5, -34),
 				Nav = "discardToggle",
 				Parent = holder,
 			})
-			padAction(Enum.KeyCode.ButtonB, if discardMode then "Annuler" else "Défausser", function()
+			padAction(Enum.KeyCode.ButtonB, discardLabel, function()
 				Sfx.play("click")
 				toggleDiscard()
 			end)
@@ -1871,7 +1987,8 @@ local function renderGame(v: any)
 			Parent = bottom,
 		})
 		local availableH = math.max(120, viewport.Y * 0.5 - 96 - 50 - padSpace)
-		local cardW = math.clamp((availableH - 12) / Config.ROWS * 0.72, 30, 90)
+		local cardW = math.clamp((availableH - 12) / curRows * 0.72, 30, 90)
+		cardW = math.min(cardW, (viewport.X * 0.85 - 6 * curCols) / curCols)
 
 		local function selectable(_i: number, slot: any): boolean
 			if slot.gone then
@@ -1886,11 +2003,18 @@ local function renderGame(v: any)
 			if discardMode then
 				return not slot.up
 			end
+			if special then
+				-- Voleur : après avoir choisi la carte adverse, on choisit la sienne.
+				return special == Config.STEAL and stealPick ~= nil
+			end
 			return true
 		end
 		local function onSlot(i: number)
 			if v.phase == "reveal" then
 				sendGame("reveal", i)
+			elseif special and stealPick and not discardMode then
+				local pick = stealPick :: { target: number, slot: number }
+				sendSpecial(pick.target, pick.slot, i)
 			elseif discardMode then
 				discardMode = false
 				sendGame("discardAndReveal", i)
@@ -2034,6 +2158,10 @@ remotes.GameUpdate.OnClientEvent:Connect(function(newView: any, events: { any })
 			if newView.tutorial then
 				coachNote = { text = "Un joueur a retourné toutes ses cartes : chacun joue encore un dernier tour, puis on compte !", untilTime = os.clock() + 5 }
 			end
+		elseif e.kind == "bomb" then
+			Sfx.play("column")
+		elseif e.kind == "steal" then
+			Sfx.play("place")
 		elseif e.kind == "turnStart" and e.player == player.UserId then
 			Sfx.play("turn")
 		elseif e.kind == "roundEnd" then
@@ -2055,6 +2183,10 @@ remotes.GameUpdate.OnClientEvent:Connect(function(newView: any, events: { any })
 			flash(nameOf(newView, e.player) .. " aligne une colonne !")
 		elseif e.kind == "finisher" then
 			flash(nameOf(newView, e.player) .. " a tout retourné : dernier tour !")
+		elseif e.kind == "bomb" then
+			flash("BOMBE ! " .. nameOf(newView, e.player) .. " transforme une carte de " .. nameOf(newView, e.target) .. " en 12")
+		elseif e.kind == "steal" then
+			flash("VOLEUR ! " .. nameOf(newView, e.player) .. " vole un " .. tostring(if e.card == Config.PRISM then "Prisme" else e.card) .. " à " .. nameOf(newView, e.target))
 		elseif e.kind == "finisherResult" then
 			if e.success then
 				flash("Pari réussi : " .. e.delta .. " pts pour " .. nameOf(newView, e.player))

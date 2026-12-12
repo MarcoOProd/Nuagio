@@ -9,6 +9,7 @@ local TweenService = game:GetService("TweenService")
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 
@@ -352,8 +353,19 @@ function Animator.play(prev: any, view: any, events: { any }, refs: Refs, snap: 
 			local slots = refs.slots[e.player]
 			preHide(slots and slots[e.slot])
 			preHide(refs.discard)
-		elseif e.kind == "discard" then
+		elseif e.kind == "discard" and not e.special then
 			preHide(refs.discard)
+		elseif e.kind == "bomb" then
+			local slots = refs.slots[e.target]
+			preHide(slots and slots[e.slot])
+			revealedHere[e.target .. ":" .. e.slot] = true
+		elseif e.kind == "steal" then
+			local theirs = refs.slots[e.target]
+			local mine = refs.slots[e.player]
+			preHide(theirs and theirs[e.slot])
+			preHide(mine and mine[e.mySlot])
+			revealedHere[e.target .. ":" .. e.slot] = true
+			revealedHere[e.player .. ":" .. e.mySlot] = true
 		elseif e.kind == "reveal" then
 			local slots = refs.slots[e.player]
 			preHide(slots and slots[e.slot])
@@ -408,6 +420,44 @@ function Animator.play(prev: any, view: any, events: { any }, refs: Refs, snap: 
 						task.spawn(fly, target :: Box, discardBox :: Box, oldFace, back, nil, myToken, refs.discard)
 					end
 					fly(from :: Box, target :: Box, { up = true, gone = false, card = e.card }, back, nil, myToken, slotObj)
+				end
+			elseif e.kind == "discard" and e.special then
+				-- Carte spéciale non utilisée : elle disparaît dans un éclair.
+				local from = snap.drawn
+				if from then
+					flashBox(from :: Box, Color3.fromRGB(255, 255, 255))
+					ring(center(from :: Box), (from :: Box).size.X, Color3.fromRGB(200, 200, 255), 0.5)
+				end
+			elseif e.kind == "bomb" then
+				local slotObj = refs.slots[e.target] and refs.slots[e.target][e.slot]
+				local target = box(slotObj)
+				local from = snap.drawn or snap.deck
+				if target and from then
+					fly(from :: Box, target :: Box, { up = true, gone = false, card = Config.BOMB }, back, nil, myToken, nil)
+					if myToken ~= token then
+						return
+					end
+					flashBox(target :: Box, Color3.fromRGB(255, 140, 40))
+					ring(center(target :: Box), (target :: Box).size.X, Color3.fromRGB(255, 90, 40), 0.7)
+					particles(target :: Box, "feu", 26, 1.4)
+					if slotObj and slotObj.Parent then
+						slotObj.Visible = true
+					end
+				end
+			elseif e.kind == "steal" then
+				local theirObj = refs.slots[e.target] and refs.slots[e.target][e.slot]
+				local myObj = refs.slots[e.player] and refs.slots[e.player][e.mySlot]
+				local theirBox = (snap.slots[e.target] and snap.slots[e.target][e.slot]) or box(theirObj)
+				local myBox = (snap.slots[e.player] and snap.slots[e.player][e.mySlot]) or box(myObj)
+				if theirBox and myBox then
+					-- Les deux cartes se croisent.
+					task.spawn(fly, myBox :: Box, theirBox :: Box, { up = true, gone = false, card = e.given }, backOf(view, e.target), nil, myToken, theirObj)
+					fly(theirBox :: Box, myBox :: Box, { up = true, gone = false, card = e.card }, back, nil, myToken, myObj)
+					if myToken ~= token then
+						return
+					end
+					flashBox(myBox :: Box, Color3.fromRGB(90, 220, 200))
+					ring(center(myBox :: Box), (myBox :: Box).size.X, Color3.fromRGB(90, 220, 200), 0.6)
 				end
 			elseif e.kind == "discard" then
 				local from = snap.drawn

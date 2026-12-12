@@ -11,6 +11,7 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local Cosmetics = require(Shared:WaitForChild("Cosmetics"))
+local Modes = require(Shared:WaitForChild("Modes"))
 local GameSession = require(script.Parent:WaitForChild("GameSession"))
 local ProfileStore = require(script.Parent:WaitForChild("ProfileStore"))
 local FeedbackStore = require(script.Parent:WaitForChild("FeedbackStore"))
@@ -34,6 +35,7 @@ type Room = {
 	session: GameSession.Session?,
 	countdownEnd: number?,
 	leavers: { [number]: boolean },
+	mode: string, -- mode de jeu (Modes.luau)
 }
 
 local RoomManager = {}
@@ -132,6 +134,7 @@ local function summary(room: Room, forMember: boolean)
 		maxPlayers = room.maxPlayers,
 		quick = room.quick,
 		ranked = room.ranked,
+		mode = room.mode,
 		private = room.private,
 		-- Le code d'une table privée n'est envoyé qu'aux joueurs assis à cette table.
 		code = if forMember or not room.private then room.code else nil,
@@ -335,16 +338,20 @@ local function startGame(room: Room)
 	local seats = table.clone(room.seats)
 	room.session = GameSession.new(seats, remotes.GameUpdate, function(session)
 		onGameEnd(room, session)
-	end, { tutorial = room.tutorial })
+	end, { tutorial = room.tutorial, mode = room.mode })
 	broadcastLobby()
 end
 
-local function createRoom(host: Player, maxPlayers: number, kind: string, private: boolean): Room
+local function createRoom(host: Player, maxPlayers: number, kind: string, private: boolean, modeId: string?): Room
 	local id = nextRoomId
 	nextRoomId += 1
+	local mode = Modes.get(modeId)
 	local name = "Île de " .. host.DisplayName
 	if kind == "quick" then
 		name = "Partie rapide #" .. id
+		if mode.id ~= Modes.DEFAULT then
+			name = mode.name .. " #" .. id
+		end
 	elseif kind == "ranked" then
 		name = "Partie classée #" .. id
 	elseif kind == "tutorial" then
@@ -365,6 +372,7 @@ local function createRoom(host: Player, maxPlayers: number, kind: string, privat
 		session = nil,
 		countdownEnd = nil,
 		leavers = {},
+		mode = mode.id,
 	}
 	rooms[id] = room
 	return room
@@ -601,9 +609,15 @@ end
 
 local handlers: { [string]: (Player, any) -> () } = {}
 
-function handlers.quick(player: Player)
+local function modeFrom(payload: any): string
+	local id = if type(payload) == "table" then payload.mode else nil
+	return if Modes.isValid(id) then id else Modes.DEFAULT
+end
+
+function handlers.quick(player: Player, payload: any)
+	local modeId = modeFrom(payload)
 	for _, room in rooms do
-		if room.quick and room.status == "waiting" and #room.seats < room.maxPlayers then
+		if room.quick and room.mode == modeId and room.status == "waiting" and #room.seats < room.maxPlayers then
 			if joinRoom(player, room) then
 				if #room.seats >= room.maxPlayers then
 					startGame(room)
@@ -612,7 +626,7 @@ function handlers.quick(player: Player)
 			end
 		end
 	end
-	local room = createRoom(player, Config.QUICK_ROOM_SIZE, "quick", false)
+	local room = createRoom(player, Config.QUICK_ROOM_SIZE, "quick", false, modeId)
 	if joinRoom(player, room) then
 		startQuickCountdown(room)
 	end
@@ -668,7 +682,7 @@ function handlers.create(player: Player, payload: any)
 	end
 	maxPlayers = math.clamp(math.floor(maxPlayers), Config.MIN_PLAYERS, Config.MAX_PLAYERS)
 	local private = type(payload) == "table" and payload.private == true
-	local room = createRoom(player, maxPlayers, "custom", private)
+	local room = createRoom(player, maxPlayers, "custom", private, modeFrom(payload))
 	if not joinRoom(player, room) and rooms[room.id] and #room.seats == 0 then
 		rooms[room.id] = nil
 	end
@@ -737,6 +751,14 @@ function handlers.setPrivate(player: Player, payload: any)
 	local room = hostRoom(player)
 	if room and type(payload) == "table" and type(payload.private) == "boolean" then
 		room.private = payload.private
+	end
+end
+
+-- L'hôte change le mode de jeu de sa table (avant le lancement).
+function handlers.setMode(player: Player, payload: any)
+	local room = hostRoom(player)
+	if room and room.tutorial == false and type(payload) == "table" and Modes.isValid(payload.mode) then
+		room.mode = payload.mode
 	end
 end
 

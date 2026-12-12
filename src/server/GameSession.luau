@@ -57,7 +57,7 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
-export type Options = { tutorial: boolean? }
+export type Options = { tutorial: boolean?, mode: string? }
 
 -- Tutoriel : une seule manche, pas de minuteur, et une bonne carte (-1) sur la défausse
 -- pour que le premier conseil du guide ait du sens.
@@ -70,8 +70,9 @@ local function setupTutorial(state: Rules.State)
 end
 
 function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) -> (), options: Options?): Session
-	local state = Rules.newGame(seats, rand)
 	local tutorial = options ~= nil and options.tutorial == true
+	local modeId = if options and not tutorial then options.mode else nil
+	local state = Rules.newGame(seats, rand, modeId)
 	if tutorial then
 		setupTutorial(state)
 	end
@@ -231,9 +232,9 @@ function GameSession.scheduleTimer(self: Session)
 	if self.tutorial and (s.phase == "reveal" or s.phase == "turn") then
 		duration = nil -- tutoriel : on prend son temps
 	elseif s.phase == "reveal" then
-		duration = Config.REVEAL_TIME
+		duration = s.mode.revealTime
 	elseif s.phase == "turn" then
-		duration = Config.TURN_TIME
+		duration = s.mode.turnTime
 	elseif s.phase == "roundEnd" then
 		duration = Config.ROUND_END_DELAY
 	end
@@ -334,7 +335,12 @@ local VALID = {
 	takeDiscard = true,
 	replace = true,
 	discardAndReveal = true,
+	useSpecial = true,
 }
+
+local function validSlot(value: any, size: number): boolean
+	return type(value) == "number" and value == math.floor(value) and value >= 1 and value <= size
+end
 
 -- Action envoyée par un joueur humain (tout est revérifié par les règles).
 function GameSession.handleAction(self: Session, player: Player, action: any): (boolean, string?)
@@ -344,17 +350,27 @@ function GameSession.handleAction(self: Session, player: Player, action: any): (
 	if type(action) ~= "table" or type(action.kind) ~= "string" or not VALID[action.kind] then
 		return false, "Action invalide."
 	end
+	local size = self.state.mode.columns * self.state.mode.rows
 	local slot = action.slot
-	if slot ~= nil then
-		if type(slot) ~= "number" or slot ~= math.floor(slot) or slot < 1 or slot > Config.GRID_SIZE then
-			return false, "Emplacement invalide."
-		end
+	if slot ~= nil and not validSlot(slot, size) then
+		return false, "Emplacement invalide."
+	end
+	local mySlot = action.mySlot
+	if mySlot ~= nil and not validSlot(mySlot, size) then
+		return false, "Emplacement invalide."
+	end
+	local target = action.target
+	if target ~= nil and type(target) ~= "number" then
+		return false, "Adversaire invalide."
+	end
+	if action.kind == "useSpecial" and (slot == nil or target == nil) then
+		return false, "Choisis une cible."
 	end
 	local p = Rules.findPlayer(self.state, player.UserId)
 	if not p or p.isBot then
 		return false, "Tu ne joues pas à cette table."
 	end
-	local ok, err = Bot.apply(self.state, player.UserId, { kind = action.kind, slot = slot })
+	local ok, err = Bot.apply(self.state, player.UserId, { kind = action.kind, slot = slot, target = target, mySlot = mySlot })
 	if ok then
 		self:afterChange()
 	end

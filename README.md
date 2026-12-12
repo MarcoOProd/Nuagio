@@ -177,6 +177,25 @@ Si un joueur perd la connexion ou ferme le jeu pendant une partie, sa place est 
 - Quand un joueur a retourné toutes ses cartes, chacun des autres joue **un dernier tour**. Ensuite, on révèle tout et on compte.
 - La partie s'arrête quand un joueur atteint **100 points**. Le plus petit total gagne.
 
+### Modes de jeu
+
+Le mode se choisit dans l'onglet **Jouer** (flèches < >) pour la partie rapide et les tables créées. L'hôte d'une table peut aussi le changer avant de lancer. Le mode classé reste toujours en Classique. Tous les réglages sont dans `src/shared/Modes.luau`.
+
+| Mode | Grille | Rythme | Fin de partie |
+|---|---|---|---|
+| Classique | 4 x 3 (12 cartes), 2 retournées | 30 s par tour | 100 points |
+| Partie éclair | 3 x 3 (9 cartes), 2 retournées | 15 s par tour | 50 points ou 3 manches maximum |
+| Grande grille | 6 x 3 (18 cartes), 3 retournées | 35 s par tour | 150 points |
+| Stealer & Bomber | 4 x 3, avec 5 Voleurs et 5 Bombes dans la pioche | 35 s par tour | 100 points |
+
+**Stealer & Bomber** : les cartes spéciales sont mélangées dans la pioche après la distribution, elles n'arrivent donc jamais dans une grille. Quand tu en pioches une :
+
+- **Voleur** : choisis une carte **visible** d'un adversaire, puis la carte de ta grille que tu lui donnes en échange. Les deux cartes sont retournées face visible.
+- **Bombe** : choisis n'importe quelle carte d'un adversaire (cachée ou visible) : elle devient un **12** visible.
+- Tu peux aussi cliquer **Ne pas l'utiliser** : la carte spéciale quitte la partie et tu retournes une de tes cartes cachées.
+
+Les bots savent jouer ces cartes (la Bombe vise le joueur le mieux placé, le Voleur prend la carte qui les arrange le plus).
+
 ### Variantes propres à Nuagio
 
 Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.luau` :
@@ -211,6 +230,7 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/shared/Rules.luau` | ReplicatedStorage.Shared | Règles du jeu (logique pure, testable) |
 | `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
 | `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
+| `src/shared/Modes.luau` | ReplicatedStorage.Shared | Modes de jeu : éclair, grande grille, Stealer & Bomber |
 | `src/shared/Cosmetics.luau` | ReplicatedStorage.Shared | Boutique, thèmes, effets, émotes, passe de saison |
 | `src/shared/Ranks.luau` | ReplicatedStorage.Shared | Rangs, points de classement, dos de cartes |
 | `src/server/ShopService.luau` | ServerScriptService.Server | Achats Robux et passe de saison (MarketplaceService) |
