@@ -24,12 +24,12 @@ Modes.LIST = {
 	{
 		id = "classic",
 		name = "Classique",
-		short = "Grille de 4 x 3, partie jusqu'à " .. Config.SCORE_LIMIT .. " points.",
+		short = "Grille de 4 x 3, en une seule manche.",
 		columns = Config.COLUMNS,
 		rows = Config.ROWS,
 		reveals = Config.INITIAL_REVEALS,
 		scoreLimit = Config.SCORE_LIMIT,
-		maxRounds = nil,
+		maxRounds = 1,
 		turnTime = Config.TURN_TIME,
 		revealTime = Config.REVEAL_TIME,
 		specials = nil,
@@ -37,12 +37,12 @@ Modes.LIST = {
 	{
 		id = "eclair",
 		name = "Partie éclair",
-		short = "Grille de 3 x 3, 15 s par tour, 3 manches maximum ou 50 points.",
+		short = "Grille de 3 x 3, 15 s par tour, en une seule manche.",
 		columns = 3,
 		rows = 3,
 		reveals = 2,
 		scoreLimit = 50,
-		maxRounds = 3,
+		maxRounds = 1,
 		turnTime = 15,
 		revealTime = 10,
 		specials = nil,
@@ -50,12 +50,12 @@ Modes.LIST = {
 	{
 		id = "grande",
 		name = "Grande grille",
-		short = "Grille de 6 x 3 (18 cartes), 3 cartes retournées, partie jusqu'à 150 points.",
+		short = "Grille de 6 x 3 (18 cartes), 3 cartes retournées, en une seule manche.",
 		columns = 6,
 		rows = 3,
 		reveals = 3,
 		scoreLimit = 150,
-		maxRounds = nil,
+		maxRounds = 1,
 		turnTime = 35,
 		revealTime = 25,
 		specials = nil,
@@ -63,12 +63,12 @@ Modes.LIST = {
 	{
 		id = "stealer",
 		name = "Stealer & Bomber",
-		short = "Cartes Voleur et Bombe dans la pioche : vole une carte ou transforme celle d'un adversaire en 12.",
+		short = "Cartes Voleur et Bombe dans la pioche, en une seule manche.",
 		columns = Config.COLUMNS,
 		rows = Config.ROWS,
 		reveals = Config.INITIAL_REVEALS,
 		scoreLimit = Config.SCORE_LIMIT,
-		maxRounds = nil,
+		maxRounds = 1,
 		turnTime = 35,
 		revealTime = Config.REVEAL_TIME,
 		specials = { { Config.STEAL, 15 }, { Config.BOMB, 15 } },
@@ -77,7 +77,25 @@ Modes.LIST = {
 
 Modes.DEFAULT = "classic"
 
+-- Mode classé (non proposé dans le menu) : grille classique, partie jusqu'à 100 points.
+Modes.RANKED = {
+	id = "ranked",
+	name = "Classé",
+	short = "Grille de 4 x 3, partie jusqu'à " .. Config.SCORE_LIMIT .. " points.",
+	columns = Config.COLUMNS,
+	rows = Config.ROWS,
+	reveals = Config.INITIAL_REVEALS,
+	scoreLimit = Config.SCORE_LIMIT,
+	maxRounds = nil,
+	turnTime = Config.TURN_TIME,
+	revealTime = Config.REVEAL_TIME,
+	specials = nil,
+} :: Mode
+
 function Modes.get(id: any): Mode
+	if id == "ranked" then
+		return Modes.RANKED
+	end
 	for _, mode in Modes.LIST do
 		if mode.id == id then
 			return mode

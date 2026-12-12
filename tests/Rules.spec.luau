@@ -119,7 +119,7 @@ test("on ne joue pas hors de son tour", function()
 end)
 
 test("Pari du Voyageur : bonus et pénalité", function()
-	local s = Rules.newGame(infos(2), seeded(7))
+	local s = Rules.newGame(infos(2), seeded(7), "ranked")
 	s.phase = "turn"
 	s.current = 1
 	local a, b = s.players[1], s.players[2]
@@ -190,7 +190,7 @@ end)
 test("des parties complètes entre bots se terminent", function()
 	for seed = 1, 60 do
 		local n = (seed % 7) + 2
-		local s = Rules.newGame(infos(n), seeded(seed * 13))
+		local s = Rules.newGame(infos(n), seeded(seed * 13), "ranked")
 		local steps = 0
 		while s.phase ~= "gameEnd" do
 			steps += 1
@@ -350,6 +350,17 @@ test("chaque mode : parties complètes entre bots", function()
 		end
 	end
 	assert(used > 0, "les bots n'utilisent jamais les cartes spéciales")
+end)
+
+test("modes normaux en une manche, classé jusqu'à 100 points", function()
+	for _, mode in Modes.LIST do
+		eq(mode.maxRounds, 1, mode.id)
+	end
+	eq(Modes.get("ranked").maxRounds, nil, "classé")
+	eq(Modes.get("ranked").scoreLimit, 100, "classé")
+	assert(not Modes.isValid("ranked"), "le classé ne se choisit pas dans le menu")
+	local s = playOut(4, 99, "classic")
+	eq(s.round, 1, "une seule manche")
 end)
 
 test("le paquet suffit pour 8 joueurs en grande grille", function()

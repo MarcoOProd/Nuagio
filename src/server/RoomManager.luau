@@ -360,7 +360,7 @@ end
 local function createRoom(host: Player, maxPlayers: number, kind: string, private: boolean, modeId: string?): Room
 	local id = nextRoomId
 	nextRoomId += 1
-	local mode = Modes.get(modeId)
+	local mode = if kind == "ranked" then Modes.RANKED else Modes.get(modeId)
 	local name = "Île de " .. host.DisplayName
 	if kind == "quick" then
 		name = "Partie rapide #" .. id

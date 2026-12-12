@@ -187,14 +187,15 @@ Chaque jour, 3 défis (les mêmes pour tous les joueurs) tirés dans une liste d
 
 ### Modes de jeu
 
-Le mode se choisit dans l'onglet **Jouer** (flèches < >) pour la partie rapide et les tables créées. L'hôte d'une table peut aussi le changer avant de lancer. Le mode classé reste toujours en Classique. Tous les réglages sont dans `src/shared/Modes.luau`.
+Le mode se choisit dans l'onglet **Jouer** (flèches < >) pour la partie rapide et les tables créées. L'hôte d'une table peut aussi le changer avant de lancer. Le mode classé se joue toujours en grille classique, en plusieurs manches jusqu'à 100 points. Tous les réglages sont dans `src/shared/Modes.luau`.
 
 | Mode | Grille | Rythme | Fin de partie |
 |---|---|---|---|
-| Classique | 4 x 3 (12 cartes), 2 retournées | 30 s par tour | 100 points |
-| Partie éclair | 3 x 3 (9 cartes), 2 retournées | 15 s par tour | 50 points ou 3 manches maximum |
-| Grande grille | 6 x 3 (18 cartes), 3 retournées | 35 s par tour | 150 points |
-| Stealer & Bomber | 4 x 3, avec 15 Voleurs et 15 Bombes dans la pioche | 35 s par tour | 100 points |
+| Classique | 4 x 3 (12 cartes), 2 retournées | 30 s par tour | 1 manche |
+| Partie éclair | 3 x 3 (9 cartes), 2 retournées | 15 s par tour | 1 manche |
+| Grande grille | 6 x 3 (18 cartes), 3 retournées | 35 s par tour | 1 manche |
+| Stealer & Bomber | 4 x 3, avec 15 Voleurs et 15 Bombes dans la pioche | 35 s par tour | 1 manche |
+| Classé (pas dans le menu) | 4 x 3 (12 cartes), 2 retournées | 30 s par tour | 100 points |
 
 **Stealer & Bomber** : les cartes spéciales sont mélangées dans la pioche après la distribution, elles n'arrivent donc jamais dans une grille. Quand tu en pioches une :
 

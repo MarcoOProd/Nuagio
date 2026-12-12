@@ -268,7 +268,7 @@ local function renderRules(area: Frame)
 	})
 	Ui.scrollList(10).Parent = scroll
 	Ui.new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 12), Parent = scroll })
-	section(scroll, 1, "But du jeu", "Finir avec le MOINS de points possible. La partie s'arrête quand un joueur atteint " .. Config.SCORE_LIMIT .. " points : le plus petit total gagne.", 90)
+	section(scroll, 1, "But du jeu", "Finir avec le MOINS de points possible. Les parties normales se jouent en une seule manche : le plus petit score gagne. En classé, on enchaîne les manches jusqu'à ce qu'un joueur atteigne " .. Config.SCORE_LIMIT .. " points, et le plus petit total gagne.", 110)
 	section(scroll, 2, "Mise en place", "Chaque joueur reçoit 12 cristaux cachés sous les nuages (4 colonnes x 3 lignes) et en retourne 2. Celui dont les deux cartes valent le plus commence.", 100)
 	exampleCards(scroll, 3, "Les cristaux valent de -3 (givre, très précieux) à 12 (orage). Plus c'est bas, mieux c'est !", {
 		{ up = true, gone = false, card = -3 },
@@ -1840,8 +1840,8 @@ local function renderGame(v: any)
 	-- Barre du haut
 	local top = panel({ Size = UDim2.new(1, -20, 0, 46), Position = UDim2.fromOffset(10, 10), Parent = root })
 	local mode = Modes.get(v.mode)
-	local roundText = "Manche " .. v.round .. (if v.maxRounds and not v.tutorial then "/" .. v.maxRounds else "")
-	Ui.label((if mode.id ~= Modes.DEFAULT and not v.tutorial then mode.name .. "  |  " else "") .. roundText .. "  |  Limite " .. v.scoreLimit .. " pts", {
+	local roundText = if v.maxRounds == 1 then "Manche unique" else "Manche " .. v.round .. (if v.maxRounds then "/" .. v.maxRounds else "") .. "  |  Limite " .. v.scoreLimit .. " pts"
+	Ui.label((if not v.tutorial then mode.name .. "  |  " else "") .. roundText, {
 		Size = UDim2.new(0.24, 0, 1, -12),
 		Position = UDim2.fromOffset(14, 6),
 		TextXAlignment = Enum.TextXAlignment.Left,
