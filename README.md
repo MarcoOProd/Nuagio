@@ -101,6 +101,29 @@ N'utilise que des images que tu as créées ou que tu as le droit d'utiliser.
 
 Pour une nouvelle saison, change `id` (par ex. `"s2"`), `name` et les récompenses dans `Cosmetics.SEASON`. L'XP de chaque joueur repart alors de zéro, mais les objets déjà gagnés restent.
 
+### Sons et musique
+
+Le jeu contient 11 sons et une musique d'ambiance de 32 secondes en boucle. Ils ont été **créés spécialement pour Nuagio**, donc aucun problème de droits. Les fichiers sont dans `assets/sounds/`. Roblox demande de les importer une fois :
+
+1. Dans Studio : **Affichage** > **Gestionnaire de ressources** > **Importer** (Bulk Import), puis sélectionne tous les fichiers `.ogg` du dossier `assets/sounds`.
+2. Attends la fin de la vérification par Roblox, qui prend quelques minutes.
+3. Pour chaque son : clic droit > **Copier l'ID de la ressource**, puis colle-le dans `src/shared/Config.luau`, dans `Config.SOUNDS`, sous la forme `"rbxassetid://123456789"`. Le fichier `flip.ogg` va sur la ligne `flip`, et ainsi de suite. Colle `music.ogg` dans `Config.MUSIC`.
+
+Tant qu'un son est vide (`""`), il est simplement muet, sans erreur. Les joueurs peuvent couper les sons et la musique avec les boutons du menu, et leur choix est retenu. Pour changer les sons, modifie `tools/make_sounds.py` puis lance `python3 tools/make_sounds.py`.
+
+### Tutoriel
+
+Les nouveaux joueurs voient une fenêtre « Première fois sur Nuagio ? ». Le tutoriel est une manche contre un bot guide, sans minuteur, avec une bulle qui explique quoi faire à chaque étape. On peut le rejouer à tout moment avec le bouton **Tutoriel** en haut à gauche du menu.
+
+### Tester sur téléphone et tablette
+
+L'interface s'adapte à la taille de l'écran. Elle évite l'encoche des téléphones et les boutons Roblox, et passe en mode paysage sur mobile. Pour vérifier :
+
+1. Dans Studio, onglet **Test** > bouton **Appareil** (Device), ou l'icône de téléphone au-dessus de la vue 3D.
+2. Choisis par exemple **iPhone 14** ou **Samsung Galaxy S22** et mets l'appareil en **paysage**.
+3. Lance **Play** et vérifie le menu, une partie et la boutique. Les clics de la souris simulent le doigt.
+4. Teste aussi une **tablette** (iPad) et un **petit écran** (iPhone SE).
+
 ## 6. Publier le jeu
 
 1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
@@ -163,6 +186,8 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/server/GameSession.luau` | ServerScriptService.Server | Partie en cours, minuteurs, bots |
 | `src/server/World.luau` | ServerScriptService.Server | Décor des îles flottantes |
 | `src/client/Main.client.luau` | StarterPlayerScripts.Client | Interface : menu, salon, table de jeu |
+| `src/client/Sfx.luau` | StarterPlayerScripts.Client | Sons et musique |
+| `src/client/BackAnim.luau` | StarterPlayerScripts.Client | Dos de cartes animés |
 | `src/client/Animator.luau` | StarterPlayerScripts.Client | Animations des cartes |
 
 ## Tests des règles (facultatif)

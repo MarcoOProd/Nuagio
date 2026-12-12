@@ -25,6 +25,7 @@ type Room = {
 	maxPlayers: number,
 	quick: boolean,
 	ranked: boolean,
+	tutorial: boolean,
 	private: boolean,
 	code: string,
 	seats: { Seat },
@@ -225,6 +226,16 @@ local function applyRankedResults(room: Room, session: GameSession.Session)
 end
 
 local function onGameEnd(room: Room, session: GameSession.Session)
+	if room.tutorial then
+		for _, p in session.state.players do
+			if not p.isBot then
+				ProfileStore.setFlag(p.id, "tutorialDone", true)
+			end
+		end
+		deleteRoom(room)
+		broadcastLobby()
+		return
+	end
 	local winners = session.state.winners or {}
 	local season = Cosmetics.SEASON
 	for _, p in session.state.players do
@@ -282,7 +293,7 @@ local function startGame(room: Room)
 	local seats = table.clone(room.seats)
 	room.session = GameSession.new(seats, remotes.GameUpdate, function(session)
 		onGameEnd(room, session)
-	end)
+	end, { tutorial = room.tutorial })
 	broadcastLobby()
 end
 
@@ -294,6 +305,8 @@ local function createRoom(host: Player, maxPlayers: number, kind: string, privat
 		name = "Partie rapide #" .. id
 	elseif kind == "ranked" then
 		name = "Partie classée #" .. id
+	elseif kind == "tutorial" then
+		name = "Tutoriel"
 	end
 	local room: Room = {
 		id = id,
@@ -302,6 +315,7 @@ local function createRoom(host: Player, maxPlayers: number, kind: string, privat
 		maxPlayers = maxPlayers,
 		quick = kind == "quick",
 		ranked = kind == "ranked",
+		tutorial = kind == "tutorial",
 		private = private,
 		code = newCode(),
 		seats = {},
@@ -442,7 +456,7 @@ local function findByCode(code: any): Room?
 	end
 	local clean = string.upper((string.gsub(code, "%s", "")))
 	for _, room in rooms do
-		if room.code == clean and not room.ranked then
+		if room.code == clean and not room.ranked and not room.tutorial then
 			return room
 		end
 	end
@@ -465,6 +479,30 @@ function handlers.quick(player: Player)
 	local room = createRoom(player, Config.QUICK_ROOM_SIZE, "quick", false)
 	if joinRoom(player, room) then
 		startQuickCountdown(room)
+	end
+end
+
+-- Tutoriel : une partie guidée contre un bot, rejouable à volonté.
+function handlers.tutorial(player: Player)
+	local room = createRoom(player, 2, "tutorial", true)
+	if joinRoom(player, room) then
+		local bot = newBotSeat(room)
+		bot.name = "Zéphyr (guide)"
+		table.insert(room.seats, bot)
+		startGame(room)
+	else
+		rooms[room.id] = nil
+	end
+end
+
+function handlers.settings(player: Player, payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	for _, key in { "sfx", "music" } do
+		if type(payload[key]) == "boolean" then
+			ProfileStore.setFlag(player.UserId, key, payload[key])
+		end
 	end
 end
 
@@ -770,7 +808,7 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 			return
 		end
 		handler(player, payload)
-		local quiet = action == "leaderboard" or action == "buy" or action == "emote" or action == "sendFeedback" or string.sub(action, 1, 8) == "feedback"
+		local quiet = action == "settings" or action == "leaderboard" or action == "buy" or action == "emote" or action == "sendFeedback" or string.sub(action, 1, 8) == "feedback"
 		if not quiet then
 			broadcastLobby()
 		end

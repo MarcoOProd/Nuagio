@@ -35,6 +35,7 @@ export type State = {
 	round: number,
 	starter: number?,
 	winners: { number }?,
+	maxRounds: number?, -- tutoriel : la partie s'arrête après ce nombre de manches
 	events: { Event },
 	rand: (number) -> number,
 }
@@ -302,7 +303,7 @@ local function endRound(s: State)
 		emit(s, { kind = "finisherResult", player = f.id, success = strictlyLowest, delta = delta })
 	end
 
-	local gameOver = false
+	local gameOver = s.maxRounds ~= nil and s.round >= (s.maxRounds :: number)
 	for _, p in s.players do
 		p.total += p.roundScore :: number
 		if p.total >= Config.SCORE_LIMIT then

@@ -64,6 +64,26 @@ Config.REVEAL_TIME = 20 -- secondes pour retourner tes 2 premières cartes
 Config.BOT_THINK_TIME = 1.2 -- délai entre deux actions d'un bot
 Config.ROUND_END_DELAY = 8 -- secondes d'affichage du tableau des scores
 
+-- Sons : importe les fichiers du dossier assets/sounds dans Roblox (voir le README),
+-- puis colle chaque numéro ici sous la forme "rbxassetid://123456789".
+-- Un son laissé vide ("") est simplement muet.
+Config.SOUNDS = {
+	click = "", -- clic sur un bouton
+	flip = "", -- une carte se retourne
+	draw = "", -- on pioche
+	place = "", -- on pose une carte dans sa grille
+	discard = "", -- une carte part à la défausse
+	column = "", -- colonne alignée
+	turn = "", -- c'est ton tour
+	finisher = "", -- dernier tour
+	win = "", -- victoire
+	lose = "", -- défaite
+	pop = "", -- émote
+}
+Config.MUSIC = "" -- musique d'ambiance en boucle (assets/sounds/music.ogg)
+Config.MUSIC_VOLUME = 0.25
+Config.SOUND_VOLUME = 0.6
+
 -- Administrateurs qui peuvent lire les idées et bugs envoyés par les joueurs.
 -- Le créateur du jeu est toujours administrateur. Ajoute ici d'autres UserId Roblox
 -- (le numéro dans l'adresse de leur profil), par exemple : { 12345678 }.

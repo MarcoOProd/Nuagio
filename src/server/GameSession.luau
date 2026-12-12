@@ -28,6 +28,7 @@ export type Session = typeof(setmetatable(
 		turnCount: number,
 		closed: boolean,
 		ended: boolean,
+		tutorial: boolean,
 		onEnd: (Session) -> (),
 	},
 	GameSession
@@ -42,9 +43,26 @@ local function now(): number
 	return workspace:GetServerTimeNow()
 end
 
-function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) -> ()): Session
+export type Options = { tutorial: boolean? }
+
+-- Tutoriel : une seule manche, pas de minuteur, et une bonne carte (-1) sur la défausse
+-- pour que le premier conseil du guide ait du sens.
+local function setupTutorial(state: Rules.State)
+	state.maxRounds = 1
+	local index = table.find(state.deck, -1)
+	if index and state.discard[1] then
+		state.deck[index], state.discard[1] = state.discard[1], state.deck[index]
+	end
+end
+
+function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) -> (), options: Options?): Session
+	local state = Rules.newGame(seats, rand)
+	local tutorial = options ~= nil and options.tutorial == true
+	if tutorial then
+		setupTutorial(state)
+	end
 	local self = setmetatable({
-		state = Rules.newGame(seats, rand),
+		state = state,
 		remote = remote,
 		timerKey = nil,
 		deadline = nil,
@@ -52,6 +70,7 @@ function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) 
 		turnCount = 0,
 		closed = false,
 		ended = false,
+		tutorial = tutorial,
 		onEnd = onEnd,
 	}, GameSession)
 	self:afterChange()
@@ -72,6 +91,7 @@ end
 function GameSession.makeView(self: Session): any
 	local view = Rules.view(self.state) :: any
 	view.deadline = self.deadline
+	view.tutorial = self.tutorial
 	for _, p in view.players do
 		local profile = if p.isBot then nil else ProfileStore.get(p.id)
 		p.back = if profile then profile.back else "fer"
@@ -125,7 +145,9 @@ function GameSession.scheduleTimer(self: Session)
 	end
 	self.timerKey = key
 	local duration: number? = nil
-	if s.phase == "reveal" then
+	if self.tutorial and (s.phase == "reveal" or s.phase == "turn") then
+		duration = nil -- tutoriel : on prend son temps
+	elseif s.phase == "reveal" then
 		duration = Config.REVEAL_TIME
 	elseif s.phase == "turn" then
 		duration = Config.TURN_TIME
@@ -190,7 +212,7 @@ function GameSession.scheduleBots(self: Session)
 	local token = self.botToken
 	local s = self.state
 	local botId: number? = nil
-	local delay = Config.BOT_THINK_TIME
+	local delay = if self.tutorial then 2.4 else Config.BOT_THINK_TIME
 	if s.phase == "reveal" then
 		for _, p in s.players do
 			if p.isBot and p.revealsLeft > 0 then

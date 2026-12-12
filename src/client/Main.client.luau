@@ -17,6 +17,8 @@ local Remotes = require(Shared:WaitForChild("Remotes"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
 local Animator = require(script.Parent:WaitForChild("Animator"))
+local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
 local remotes = Remotes.get()
@@ -43,15 +45,28 @@ local panelRefs: { [number]: GuiObject } = {} -- panneau de chaque joueur (bulle
 local refs = Animator.newRefs()
 local renderGen = 0
 local delayScoreboard = false
+local tutorialPrompted = false
+local coachNote: { text: string, untilTime: number }? = nil -- message ponctuel du guide
+local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
+
+Ui.setClickHandler(function()
+	Sfx.play("click")
+end)
 
 -- Racine ---------------------------------------------------------------------
+
+local playerGui = player:WaitForChild("PlayerGui") :: PlayerGui
+-- Sur téléphone : écran en mode paysage.
+playerGui.ScreenOrientation = Enum.ScreenOrientation.LandscapeSensor
 
 local gui = Ui.new("ScreenGui", {
 	Name = "NuagioGui",
 	ResetOnSpawn = false,
 	IgnoreGuiInset = true,
+	-- Évite l'encoche des téléphones et les boutons Roblox en haut de l'écran.
+	ScreenInsets = Enum.ScreenInsets.CoreUISafeInsets,
 	ZIndexBehavior = Enum.ZIndexBehavior.Sibling,
-	Parent = player:WaitForChild("PlayerGui"),
+	Parent = playerGui,
 })
 
 local root = Ui.new("Frame", {
@@ -61,6 +76,26 @@ local root = Ui.new("Frame", {
 	BackgroundTransparency = 0.15,
 	Parent = gui,
 }, { Ui.gradient(C.SkyTop, C.SkyBottom, 90) })
+
+-- Mise à l'échelle : l'interface est dessinée pour un écran de 1150 x 640 et
+-- rétrécit sur les petits écrans (téléphones) en gardant les mêmes proportions.
+local DESIGN_W, DESIGN_H = 1150, 640
+local uiScale = Ui.new("UIScale", { Scale = 1, Parent = root })
+local function updateScale()
+	local size = gui.AbsoluteSize
+	if size.X <= 0 or size.Y <= 0 then
+		return
+	end
+	local scale = math.clamp(math.min(size.X / DESIGN_W, size.Y / DESIGN_H), 0.4, 1)
+	uiScale.Scale = scale
+	root.Size = UDim2.fromScale(1 / scale, 1 / scale)
+end
+updateScale()
+
+-- Taille utile de l'écran, dans les unités de l'interface (après mise à l'échelle).
+local function canvasSize(): Vector2
+	return gui.AbsoluteSize / uiScale.Scale
+end
 
 Animator.init(gui)
 
@@ -888,6 +923,25 @@ local function renderMenu()
 		Parent = chip,
 	})
 
+	-- Réglages du son, sous le badge
+	local soundRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromOffset(220, 34), Position = UDim2.new(1, -236, 0, 72), Parent = root })
+	Ui.list(Enum.FillDirection.Horizontal, 6, Enum.HorizontalAlignment.Right).Parent = soundRow
+	Ui.button(if Sfx.effectsOn() then "Sons : oui" else "Sons : non", if Sfx.effectsOn() then C.PanelLight else C.Panel, function()
+		sendLobby("settings", { sfx = not Sfx.effectsOn() })
+		Sfx.setEnabled(not Sfx.effectsOn(), Sfx.musicOn())
+		render()
+	end, { Size = UDim2.fromOffset(104, 34), LayoutOrder = 1, Parent = soundRow })
+	Ui.button(if Sfx.musicOn() then "Musique : oui" else "Musique : non", if Sfx.musicOn() then C.PanelLight else C.Panel, function()
+		sendLobby("settings", { music = not Sfx.musicOn() })
+		Sfx.setEnabled(Sfx.effectsOn(), not Sfx.musicOn())
+		render()
+	end, { Size = UDim2.fromOffset(110, 34), LayoutOrder = 2, Parent = soundRow })
+
+	-- Tutoriel, en haut à gauche
+	Ui.button("Tutoriel", C.Good, function()
+		sendLobby("tutorial")
+	end, { Size = UDim2.fromOffset(160, 50), Position = UDim2.fromOffset(16, 16), TextColor3 = Color3.fromRGB(20, 50, 30), Parent = root })
+
 	local bar = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.84, 0, 0, 48), Position = UDim2.fromScale(0.08, 0.19), Parent = root })
 	Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left).Parent = bar
 	for i, t in TABS do
@@ -1328,6 +1382,79 @@ local function displayName(p: any): string
 	return p.name
 end
 
+-- Guide du tutoriel ----------------------------------------------------------------
+
+local function coachText(v: any, me: any): string
+	if coachNote and os.clock() < coachNote.untilTime then
+		return coachNote.text
+	end
+	if not me then
+		return ""
+	end
+	if v.phase == "reveal" then
+		if me.revealsLeft > 0 then
+			return "Bienvenue ! Tes 12 cristaux sont cachés sous les nuages. Clique sur " .. me.revealsLeft .. " carte(s) de ta grille pour les retourner."
+		end
+		return "Parfait ! Le guide retourne aussi ses cartes..."
+	elseif v.phase == "turn" then
+		if v.currentId ~= player.UserId then
+			return "C'est au tour du guide. Regarde ce qu'il fait : il pioche, puis il pose ou défausse une carte."
+		end
+		if v.drawn == nil then
+			local top = v.discardTop
+			if top ~= nil and (top == Config.PRISM or top <= 2) then
+				return "La défausse montre un " .. (if top == Config.PRISM then "Prisme (0)" else tostring(top)) .. " : c'est une très bonne carte ! Clique sur la DÉFAUSSE pour la prendre."
+			end
+			return "La défausse montre une carte forte. Clique plutôt sur la PIOCHE pour tirer une carte mystère."
+		end
+		if v.drawnFrom == "discard" then
+			return "Clique sur une de tes cartes pour la remplacer. Vise une carte cachée ou un gros chiffre visible."
+		end
+		if discardMode then
+			return "Choisis une carte cachée à retourner (elle est entourée en doré)."
+		end
+		if v.drawn == Config.PRISM or v.drawn <= 4 then
+			return "Bonne pioche ! Remplace une carte cachée ou une carte qui vaut plus. Astuce : 3 cartes pareilles dans une colonne disparaissent !"
+		end
+		return "Carte forte... Clique sur DÉFAUSSER, puis retourne une de tes cartes cachées."
+	elseif v.phase == "roundEnd" or v.phase == "gameEnd" then
+		return "Fin du tutoriel ! Toutes les cartes sont révélées : le plus petit total gagne. Tu es prêt pour une vraie partie !"
+	end
+	return ""
+end
+
+local function renderCoach(v: any, me: any)
+	local text = coachText(v, me)
+	if text == "" then
+		return
+	end
+	local box = panel({
+		Size = UDim2.new(0.25, 0, 0.2, 0),
+		Position = UDim2.new(0, 10, 0.3, 66),
+		BackgroundColor3 = Color3.fromRGB(255, 248, 225),
+		BackgroundTransparency = 0,
+		ZIndex = 5,
+		Parent = root,
+	})
+	Ui.stroke(C.Accent, 3).Parent = box
+	Ui.padding(10).Parent = box
+	Ui.label("Guide", { Size = UDim2.new(1, 0, 0, 20), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = Color3.fromRGB(190, 120, 0), ZIndex = 6, MaxText = 18, Parent = box })
+	Ui.label(text, {
+		Size = UDim2.new(1, 0, 1, -24),
+		Position = UDim2.fromOffset(0, 24),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		TextWrapped = true,
+		TextColor3 = Color3.fromRGB(40, 40, 70),
+		Font = Ui.Font,
+		ZIndex = 6,
+		MaxText = 18,
+		Parent = box,
+	})
+	local scale = Ui.new("UIScale", { Scale = 1, Parent = box })
+	TweenService:Create(scale, TweenInfo.new(0.8, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), { Scale = 1.03 }):Play()
+end
+
 local function renderGame(v: any)
 	local me = findMe(v)
 	local myTurn = v.phase == "turn" and v.currentId == player.UserId
@@ -1375,7 +1502,7 @@ local function renderGame(v: any)
 	end
 	local oppArea = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0.3, 0), Position = UDim2.new(0, 10, 0, 64), Parent = root })
 	Ui.list(Enum.FillDirection.Horizontal, 8).Parent = oppArea
-	local viewport = workspace.CurrentCamera.ViewportSize
+	local viewport = canvasSize()
 	local oppWidth = math.min(220, (viewport.X - 40) / math.max(1, #others) - 8)
 	local miniCard = math.clamp((oppWidth - 30) / Config.COLUMNS, 14, 34)
 	miniCard = math.min(miniCard, (viewport.Y * 0.3 - 60) / Config.ROWS * 0.72 - 4)
@@ -1476,6 +1603,9 @@ local function renderGame(v: any)
 		local emotes = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.5, -10, 0, 30), Position = UDim2.new(0.5, 0, 0, 4), Parent = bottom })
 		Ui.list(Enum.FillDirection.Horizontal, 4, Enum.HorizontalAlignment.Right).Parent = emotes
 		for index, emote in Cosmetics.EMOTES do
+			if isTouch and index > 5 then
+				break -- moins de boutons sur téléphone, mais plus gros
+			end
 			Ui.button(emote, C.Panel, function()
 				sendLobby("emote", { index = index })
 			end, { Size = UDim2.new(0, if utf8.len(emote) and (utf8.len(emote) :: number) <= 2 then 34 else 86, 1, 0), LayoutOrder = index, Parent = emotes })
@@ -1517,6 +1647,10 @@ local function renderGame(v: any)
 		local g = grid(bottom, me, cardW, selectable, onSlot)
 		g.Position = UDim2.new(0.5, 0, 0, 38)
 		g.AnchorPoint = Vector2.new(0.5, 0)
+	end
+
+	if v.tutorial then
+		renderCoach(v, me)
 	end
 
 	if v.phase == "roundEnd" or v.phase == "gameEnd" then
@@ -1612,6 +1746,42 @@ remotes.GameUpdate.OnClientEvent:Connect(function(newView: any, events: { any })
 	delayScoreboard = prev ~= nil and prev.phase == "turn" and (newView.phase == "roundEnd" or newView.phase == "gameEnd")
 	render()
 	Animator.play(prev, newView, list, refs, snap)
+	-- Sons
+	for _, e in list do
+		if e.kind == "draw" then
+			Sfx.play("draw")
+		elseif e.kind == "replace" then
+			Sfx.play("place")
+		elseif e.kind == "discard" then
+			Sfx.play("discard")
+		elseif e.kind == "reveal" then
+			Sfx.play("flip")
+		elseif e.kind == "columnCleared" then
+			Sfx.play("column")
+			if newView.tutorial and e.player == player.UserId then
+				coachNote = { text = "Bravo ! 3 cartes identiques dans une colonne : elles disparaissent et ne comptent plus !", untilTime = os.clock() + 5 }
+			end
+		elseif e.kind == "finisher" then
+			Sfx.play("finisher")
+			if newView.tutorial then
+				coachNote = { text = "Un joueur a retourné toutes ses cartes : chacun joue encore un dernier tour, puis on compte !", untilTime = os.clock() + 5 }
+			end
+		elseif e.kind == "turnStart" and e.player == player.UserId then
+			Sfx.play("turn")
+		elseif e.kind == "roundEnd" then
+			Sfx.play("flip")
+		elseif e.kind == "gameEnd" then
+			Sfx.play(if table.find(e.winners or {}, player.UserId) then "win" else "lose")
+		end
+	end
+	if coachNote then
+		local note = coachNote
+		task.delay(5.1, function()
+			if coachNote == note and view == newView then
+				render()
+			end
+		end)
+	end
 	for _, e in list do
 		if e.kind == "columnCleared" then
 			flash(nameOf(newView, e.player) .. " aligne une colonne !")
@@ -1631,9 +1801,45 @@ remotes.Notify.OnClientEvent:Connect(function(text: string)
 	toast(text)
 end)
 
+-- Proposition de tutoriel pour les nouveaux joueurs.
+local function showTutorialPrompt()
+	local popup = panel({
+		Name = "TutorialPopup",
+		Size = UDim2.fromOffset(440, 150),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		ZIndex = 55,
+		BackgroundTransparency = 0.02,
+		Parent = gui,
+	})
+	Ui.stroke(C.Accent, 3).Parent = popup
+	Ui.padding(14).Parent = popup
+	Ui.label("Première fois sur Nuagio ? Apprends à jouer en 2 minutes avec le guide !", {
+		Size = UDim2.new(1, 0, 0, 60),
+		TextWrapped = true,
+		ZIndex = 56,
+		MaxText = 22,
+		Parent = popup,
+	})
+	Ui.button("Lancer le tutoriel", C.Good, function()
+		sendLobby("tutorial")
+		popup:Destroy()
+	end, { Size = UDim2.new(0.56, 0, 0, 48), Position = UDim2.new(0, 0, 1, -48), ZIndex = 56, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = popup })
+	Ui.button("Plus tard", C.PanelLight, function()
+		popup:Destroy()
+	end, { Size = UDim2.new(0.4, 0, 0, 48), Position = UDim2.new(0.6, 0, 1, -48), ZIndex = 56, Parent = popup })
+end
+
 remotes.Profile.OnClientEvent:Connect(function(data: any, saved: boolean)
 	profile = data
 	profileSaved = saved
+	if data then
+		Sfx.setEnabled(data.sfx ~= false, data.music ~= false)
+		if not tutorialPrompted and data.tutorialDone == false and (data.games or 0) == 0 then
+			tutorialPrompted = true
+			showTutorialPrompt()
+		end
+	end
 	if not lobby.myRoom and view == nil then
 		render()
 	end
@@ -1657,6 +1863,7 @@ end)
 remotes.Emote.OnClientEvent:Connect(function(userId: number, index: number)
 	local target = panelRefs[userId]
 	local emote = Cosmetics.EMOTES[index]
+	Sfx.play("pop")
 	if not target or not emote or not target.Parent then
 		return
 	end
@@ -1690,10 +1897,12 @@ remotes.Invite.OnClientEvent:Connect(function(data: any)
 	showInvite(data)
 end)
 
-workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
+	updateScale()
 	Animator.cancel()
 	render()
 end)
 
+Sfx.setEnabled(true, true)
 render()
 sendLobby("refresh")

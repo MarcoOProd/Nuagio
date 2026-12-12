@@ -27,6 +27,9 @@ export type Profile = {
 	receipts: { string }, -- derniers achats déjà traités (évite les doublons)
 	seasonId: string,
 	seasonXp: number,
+	tutorialDone: boolean,
+	sfx: boolean, -- sons activés
+	music: boolean, -- musique activée
 }
 
 local STORE_NAME = "NuagioProfiles_v1"
@@ -56,6 +59,9 @@ local function default(): Profile
 		receipts = {},
 		seasonId = Cosmetics.SEASON.id,
 		seasonXp = 0,
+		tutorialDone = false,
+		sfx = true,
+		music = true,
 	}
 end
 
@@ -215,6 +221,17 @@ local function changed(userId: number)
 	if player and profile and onChanged then
 		onChanged(player, profile)
 	end
+end
+
+-- Petits réglages du joueur (sons, tutoriel terminé).
+function ProfileStore.setFlag(userId: number, key: string, value: boolean)
+	local profile = profiles[userId]
+	if not profile or (key ~= "tutorialDone" and key ~= "sfx" and key ~= "music") then
+		return
+	end
+	(profile :: any)[key] = value
+	ProfileStore.save(userId)
+	changed(userId)
 end
 
 -- Renvoie le profil au joueur (après un changement non sauvegardé, ex. passe de saison).

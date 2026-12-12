@@ -243,6 +243,28 @@ test("points de classement selon la place", function()
 	eq(#Ranks.BACKS, #Ranks.TIERS)
 end)
 
+test("tutoriel : la partie s'arrête après une manche", function()
+	local s = Rules.newGame(infos(2), seeded(11))
+	s.maxRounds = 1
+	local steps = 0
+	while s.phase ~= "gameEnd" do
+		steps += 1
+		assert(steps < 5000, "trop long")
+		assert(s.phase ~= "roundEnd", "pas de 2e manche")
+		if s.phase == "reveal" then
+			for _, p in s.players do
+				while p.revealsLeft > 0 and s.phase == "reveal" do
+					assert(Bot.apply(s, p.id, Bot.decide(s, p.id) :: Bot.Action))
+				end
+			end
+		else
+			local id = s.players[s.current].id
+			assert(Bot.apply(s, id, Bot.decide(s, id) :: Bot.Action))
+		end
+	end
+	eq(s.round, 1)
+end)
+
 test("boutique et passe de saison cohérents", function()
 	local Cosmetics = require("./Cosmetics")
 	local seen = {}

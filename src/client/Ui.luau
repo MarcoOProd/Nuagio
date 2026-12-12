@@ -112,6 +112,12 @@ function Ui.label(text: string, props: { [string]: any }?): TextLabel
 	return label
 end
 
+-- Appelé à chaque clic sur un bouton (pour jouer un son).
+local clickHandler: (() -> ())? = nil
+function Ui.setClickHandler(fn: () -> ())
+	clickHandler = fn
+end
+
 function Ui.button(text: string, color: Color3?, onClick: (() -> ())?, props: { [string]: any }?): TextButton
 	local base = {
 		Text = text,
@@ -133,7 +139,12 @@ function Ui.button(text: string, color: Color3?, onClick: (() -> ())?, props: { 
 		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }),
 	})
 	if onClick then
-		button.Activated:Connect(onClick)
+		button.Activated:Connect(function()
+			if clickHandler then
+				clickHandler()
+			end
+			onClick()
+		end)
 	end
 	return button
 end
