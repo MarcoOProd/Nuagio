@@ -791,6 +791,9 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 	local function onPlayerAdded(player: Player)
 		player:SetAttribute("NuagioAdmin", FeedbackStore.isAdmin(player))
 		ProfileStore.load(player)
+		local isTester = table.find(Config.TESTER_USER_IDS, player.UserId) ~= nil
+			or (Config.ADMINS_UNLOCK_ALL and FeedbackStore.isAdmin(player))
+		ProfileStore.setTester(player.UserId, isTester)
 		ShopService.onPlayerReady(player)
 		if player.Parent then
 			remotes.Profile:FireClient(player, ProfileStore.public(player.UserId), ProfileStore.isSaved())

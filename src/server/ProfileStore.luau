@@ -38,6 +38,7 @@ local available = false
 
 local profiles: { [number]: Profile } = {}
 local passOwners: { [number]: boolean } = {} -- passe de saison premium (vérifié à chaque connexion)
+local testers: { [number]: boolean } = {} -- comptes testeurs : objets payants débloqués (non sauvegardé)
 local onChanged: ((Player, Profile) -> ())? = nil
 
 local function default(): Profile
@@ -130,7 +131,15 @@ function ProfileStore.setPass(userId: number, owns: boolean)
 end
 
 function ProfileStore.hasPass(userId: number): boolean
-	return passOwners[userId] == true
+	return passOwners[userId] == true or testers[userId] == true
+end
+
+function ProfileStore.setTester(userId: number, isTester: boolean)
+	testers[userId] = isTester
+end
+
+function ProfileStore.isTester(userId: number): boolean
+	return testers[userId] == true
 end
 
 -- Profil envoyé au client (avec l'info du passe de saison, non sauvegardée).
@@ -141,7 +150,8 @@ function ProfileStore.public(userId: number): any
 	end
 	local copy: any = table.clone(profile)
 	copy.receipts = nil
-	copy.hasPass = passOwners[userId] == true
+	copy.hasPass = passOwners[userId] == true or testers[userId] == true
+	copy.allAccess = testers[userId] == true
 	return copy
 end
 
@@ -196,6 +206,7 @@ function ProfileStore.release(userId: number)
 	ProfileStore.save(userId)
 	profiles[userId] = nil
 	passOwners[userId] = nil
+	testers[userId] = nil
 end
 
 local function changed(userId: number)
@@ -256,7 +267,9 @@ function ProfileStore.equip(userId: number, id: string): boolean
 		return false
 	end
 	local category = Cosmetics.categoryOf(id)
-	if not category or not Cosmetics.canUse(profile, passOwners[userId] == true, id) then
+	local check: any = table.clone(profile)
+	check.allAccess = testers[userId] == true
+	if not category or not Cosmetics.canUse(check, ProfileStore.hasPass(userId), id) then
 		return false
 	end
 	if category == "back" then

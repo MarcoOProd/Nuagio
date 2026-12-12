@@ -267,6 +267,10 @@ test("boutique et passe de saison cohérents", function()
 	assert(Cosmetics.canUse(profile, true, "s1_aurore"), "premium avec passe")
 	assert(not Cosmetics.canUse(profile, true, "s1_givre"), "niveau 5 pas atteint")
 	eq(Cosmetics.seasonLevel(99999), Cosmetics.SEASON_MAX_LEVEL)
+	local tester = { best = 0, owned = {}, seasonId = Cosmetics.SEASON.id, seasonXp = 0, allAccess = true }
+	assert(Cosmetics.canUse(tester, false, "galaxie"), "testeur : boutique")
+	assert(Cosmetics.canUse(tester, false, "s1_cristal"), "testeur : saison premium")
+	assert(not Cosmetics.canUse(tester, false, "grandmaster"), "testeur : pas les dos de rang")
 end)
 
 print(string.format("%d réussis, %d échoués", passed, failed))

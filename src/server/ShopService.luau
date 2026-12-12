@@ -52,6 +52,10 @@ end
 
 -- Demande d'achat venant du client : on vérifie l'objet puis on ouvre la fenêtre Roblox.
 function ShopService.prompt(player: Player, itemId: any)
+	if ProfileStore.isTester(player.UserId) then
+		notify(player, "Compte testeur : tous les objets sont déjà débloqués pour toi.")
+		return
+	end
 	if itemId == "seasonPass" then
 		if Cosmetics.SEASON.passId == 0 then
 			notify(player, "Le passe de saison arrive bientôt !")

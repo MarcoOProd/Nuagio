@@ -69,6 +69,13 @@ Config.ROUND_END_DELAY = 8 -- secondes d'affichage du tableau des scores
 -- (le numéro dans l'adresse de leur profil), par exemple : { 12345678 }.
 Config.ADMIN_USER_IDS = {} :: { number }
 
+-- Comptes testeurs : tous les objets payants (boutique + passe de saison premium)
+-- sont débloqués gratuitement, pour tester. Le créateur du jeu et les administrateurs
+-- ci-dessus en profitent automatiquement (et tout le monde dans Roblox Studio).
+-- Ajoute ici d'autres UserId Roblox, par exemple : { 12345678, 87654321 }.
+Config.TESTER_USER_IDS = {} :: { number }
+Config.ADMINS_UNLOCK_ALL = true -- mets false pour tester la boutique comme un vrai joueur
+
 Config.BOT_NAMES = {
 	"Zéphyr",
 	"Cumulus",

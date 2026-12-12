@@ -206,10 +206,27 @@ function Cosmetics.seasonLevel(xp: number): number
 	return math.clamp(math.floor(xp / Cosmetics.SEASON.xpPerLevel), 0, Cosmetics.SEASON_MAX_LEVEL)
 end
 
+-- Objet payant (boutique ou récompense du passe de saison) ?
+function Cosmetics.isPaid(id: string): boolean
+	if Cosmetics.shopItem(id) then
+		return true
+	end
+	for _, entry in Cosmetics.SEASON.levels do
+		if entry.free == id or entry.premium == id then
+			return true
+		end
+	end
+	return false
+end
+
 -- Le joueur peut-il utiliser cet objet ?
 -- profile : { best, owned, seasonXp, seasonId } ; hasPass : passe de saison premium.
 function Cosmetics.canUse(profile: any, hasPass: boolean, id: string): boolean
 	if id == Cosmetics.DEFAULT_THEME or id == Cosmetics.DEFAULT_EFFECT then
+		return true
+	end
+	-- Compte testeur : tous les objets payants sont débloqués.
+	if profile.allAccess == true and Cosmetics.isPaid(id) then
 		return true
 	end
 	if table.find(Ranks.unlockedBacks(profile.best or 0), id) then

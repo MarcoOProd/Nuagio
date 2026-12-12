@@ -78,6 +78,8 @@ Les objets et leurs prix sont dans `src/shared/Cosmetics.luau`. Tant qu'un objet
 4. Copie le **numéro du produit** (Product ID) et colle-le à la place du `0` dans `productId`, sur la ligne de l'objet. Exemple : `{ id = "galaxie", category = "back", price = 75, productId = 1234567890 },`
 5. Recommence pour chaque objet.
 
+**Tester les objets payants gratuitement :** ton compte (créateur du jeu) a automatiquement tous les objets de la boutique et toute la piste premium, sans payer. Dans Roblox Studio, c'est pareil pour tout le monde. Pour donner cet accès à un autre testeur, ajoute son **UserId** dans `TESTER_USER_IDS` (`src/shared/Config.luau`), par exemple `{ 12345678 }`. Le UserId est le numéro dans l'adresse de son profil Roblox : `roblox.com/users/12345678/profile`. Pour le retirer, efface le numéro. Pour voir la boutique comme un vrai joueur, mets `ADMINS_UNLOCK_ALL = false`.
+
 **Passe de saison premium :**
 
 1. **Monétisation** > **Passes** > **Créer un passe**, nomme-le « Passe de saison » et ajoute une image.
