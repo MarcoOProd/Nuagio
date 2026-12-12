@@ -12,6 +12,7 @@ local Config = require(Shared:WaitForChild("Config"))
 local Ranks = require(Shared:WaitForChild("Ranks"))
 local GameSession = require(script.Parent:WaitForChild("GameSession"))
 local ProfileStore = require(script.Parent:WaitForChild("ProfileStore"))
+local FeedbackStore = require(script.Parent:WaitForChild("FeedbackStore"))
 
 type Seat = GameSession.Seat
 
@@ -596,6 +597,49 @@ function handlers.leaderboard(player: Player)
 	end)
 end
 
+-- Idées et bugs ------------------------------------------------------------
+
+function handlers.sendFeedback(player: Player, payload: any)
+	if type(payload) ~= "table" then
+		return
+	end
+	task.spawn(function()
+		local _, message = FeedbackStore.submit(player, payload.kind, payload.text)
+		notify(player, message)
+	end)
+end
+
+local function sendFeedbackList(player: Player)
+	if not FeedbackStore.isAdmin(player) then
+		return
+	end
+	task.spawn(function()
+		remotes.Feedback:FireClient(player, FeedbackStore.list())
+	end)
+end
+
+function handlers.feedbackList(player: Player)
+	sendFeedbackList(player)
+end
+
+function handlers.feedbackDone(player: Player, payload: any)
+	if FeedbackStore.isAdmin(player) and type(payload) == "table" then
+		task.spawn(function()
+			FeedbackStore.setDone(payload.id, payload.done)
+			sendFeedbackList(player)
+		end)
+	end
+end
+
+function handlers.feedbackDelete(player: Player, payload: any)
+	if FeedbackStore.isAdmin(player) and type(payload) == "table" then
+		task.spawn(function()
+			FeedbackStore.remove(payload.id)
+			sendFeedbackList(player)
+		end)
+	end
+end
+
 -- Renvoie l'état actuel au client qui le demande.
 function handlers.refresh(player: Player)
 	local roomId = playerRoom[player.UserId]
@@ -663,6 +707,7 @@ end
 function RoomManager.init(r: { [string]: RemoteEvent })
 	remotes = r
 
+	FeedbackStore.init()
 	ProfileStore.init(function(player, profile)
 		remotes.Profile:FireClient(player, profile, ProfileStore.isSaved())
 	end)
@@ -676,7 +721,7 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 			return
 		end
 		handler(player, payload)
-		if action ~= "leaderboard" then
+		if action ~= "leaderboard" and string.sub(action, 1, 8) ~= "feedback" and action ~= "sendFeedback" then
 			broadcastLobby()
 		end
 	end)
@@ -694,6 +739,7 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 	end)
 
 	local function onPlayerAdded(player: Player)
+		player:SetAttribute("NuagioAdmin", FeedbackStore.isAdmin(player))
 		local profile = ProfileStore.load(player)
 		if player.Parent then
 			remotes.Profile:FireClient(player, profile, ProfileStore.isSaved())

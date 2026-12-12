@@ -64,6 +64,11 @@ Config.REVEAL_TIME = 20 -- secondes pour retourner tes 2 premières cartes
 Config.BOT_THINK_TIME = 1.2 -- délai entre deux actions d'un bot
 Config.ROUND_END_DELAY = 8 -- secondes d'affichage du tableau des scores
 
+-- Administrateurs qui peuvent lire les idées et bugs envoyés par les joueurs.
+-- Le créateur du jeu est toujours administrateur. Ajoute ici d'autres UserId Roblox
+-- (le numéro dans l'adresse de leur profil), par exemple : { 12345678 }.
+Config.ADMIN_USER_IDS = {} :: { number }
+
 Config.BOT_NAMES = {
 	"Zéphyr",
 	"Cumulus",

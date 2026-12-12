@@ -84,6 +84,13 @@ function Ui.list(direction: Enum.FillDirection, spacing: number, align: Enum.Hor
 	})
 end
 
+-- Liste verticale pour un ScrollingFrame : alignée en haut (sinon le haut est coupé).
+function Ui.scrollList(spacing: number): UIListLayout
+	local layout = Ui.list(Enum.FillDirection.Vertical, spacing)
+	layout.VerticalAlignment = Enum.VerticalAlignment.Top
+	return layout
+end
+
 function Ui.label(text: string, props: { [string]: any }?): TextLabel
 	local base = {
 		Text = text,

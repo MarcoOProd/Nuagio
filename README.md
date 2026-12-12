@@ -58,6 +58,14 @@ Sans ce réglage, le jeu fonctionne quand même, mais la progression est perdue 
 - **Code de table** : chaque table a un code de 4 lettres. Un ami sur le même serveur le tape dans « Rejoindre avec un code ».
 - **Inviter des amis Roblox** : ce bouton ouvre la fenêtre d'invitation de Roblox. Il ne fonctionne que sur le **jeu publié**, lancé depuis Roblox et pas depuis Studio. L'ami qui accepte arrive directement à ta table, même s'il atterrit d'abord sur un autre serveur.
 
+### Lire les idées et les bugs des joueurs
+
+L'onglet **Idées & bugs** permet aux joueurs d'envoyer une idée ou de signaler un bug (500 caractères maximum, un message par minute, texte vérifié par le filtre de Roblox). Les messages sont sauvegardés dans un DataStore.
+
+**Pour les lire :** lance le jeu publié avec ton compte (ou fais Play dans Studio) et ouvre l'onglet **Idées & bugs**. Comme tu es le créateur du jeu, une colonne « Messages des joueurs » s'affiche à droite, et toi seul la vois. Tu peux y marquer un message comme **Traité** ou le **Supprimer**. Pour donner ce droit à quelqu'un d'autre, ajoute son UserId Roblox dans `ADMIN_USER_IDS` (`src/shared/Config.luau`).
+
+> Dans Studio, tout le monde est administrateur pour faciliter les tests. Il faut aussi avoir activé l'accès aux API (voir plus haut), sinon les messages ne durent que le temps du test.
+
 ## 6. Publier le jeu
 
 1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
@@ -96,7 +104,7 @@ Tout se règle dans `src/shared/Ranks.luau`.
 
 ## Fonctionnement en ligne
 
-- **Menu** : 4 onglets, Jouer, Classé, Règles et Collection.
+- **Menu** : 5 onglets, Jouer, Classé, Règles, Collection et Idées & bugs.
 - **Tables** : « Partie rapide » (4 places, complétée par des bots au bout de 10 secondes) ou table de 2 à 8 places, publique ou privée. L'hôte y invite des amis, ajoute des bots et lance la partie.
 - **Animations** : les cartes se retournent, la carte piochée vole jusqu'au centre puis jusqu'à ta grille, l'ancienne carte part vers la défausse, et les colonnes alignées éclatent en éclats de cristal.
 - **Serveur seul juge** : toute la logique tourne sur le serveur. Les clients ne voient jamais les cartes cachées des autres.
@@ -111,6 +119,7 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
 | `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
 | `src/shared/Ranks.luau` | ReplicatedStorage.Shared | Rangs, points de classement, dos de cartes |
+| `src/server/FeedbackStore.luau` | ServerScriptService.Server | Idées et bugs des joueurs (filtre, anti-spam, DataStore) |
 | `src/server/ProfileStore.luau` | ServerScriptService.Server | Sauvegarde des profils (DataStore) et Top 10 |
 | `src/server/RoomManager.luau` | ServerScriptService.Server | Tables, matchmaking, lancement |
 | `src/server/GameSession.luau` | ServerScriptService.Server | Partie en cours, minuteurs, bots |

@@ -33,6 +33,10 @@ local discardMode = false -- après « Défausser », on choisit une carte à re
 local createSize = 4
 local createPrivate = false
 local codeInput = ""
+local feedbackKind = "idee"
+local feedbackText = ""
+local feedbackList: { any }? = nil
+local feedbackShowDone = false
 local refs = Animator.newRefs()
 local renderGen = 0
 local delayScoreboard = false
@@ -176,7 +180,8 @@ local function renderRules(area: Frame)
 		CanvasSize = UDim2.new(),
 		Parent = area,
 	})
-	Ui.list(Enum.FillDirection.Vertical, 10).Parent = scroll
+	Ui.scrollList(10).Parent = scroll
+	Ui.new("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 12), Parent = scroll })
 	section(scroll, 1, "But du jeu", "Finir avec le MOINS de points possible. La partie s'arrête quand un joueur atteint " .. Config.SCORE_LIMIT .. " points : le plus petit total gagne.", 90)
 	section(scroll, 2, "Mise en place", "Chaque joueur reçoit 12 cristaux cachés sous les nuages (4 colonnes x 3 lignes) et en retourne 2. Celui dont les deux cartes valent le plus commence.", 100)
 	exampleCards(scroll, 3, "Les cristaux valent de -3 (givre, très précieux) à 12 (orage). Plus c'est bas, mieux c'est !", {
@@ -270,7 +275,7 @@ local function renderPlay(area: Frame)
 		CanvasSize = UDim2.new(),
 		Parent = right,
 	})
-	Ui.list(Enum.FillDirection.Vertical, 8).Parent = scroll
+	Ui.scrollList(8).Parent = scroll
 	local count = 0
 	for _, room in lobby.rooms do
 		if room.status == "waiting" then
@@ -440,6 +445,160 @@ local function renderCollection(area: Frame)
 	end
 end
 
+-- Onglet : idées et bugs -------------------------------------------------------------
+
+local function renderFeedbackAdmin(right: Frame)
+	Ui.label("Messages des joueurs (visible par toi seul)", { Size = UDim2.new(1, 0, 0, 28), TextColor3 = C.Accent, MaxText = 20, Parent = right })
+	local tools = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 36), Position = UDim2.fromOffset(0, 32), Parent = right })
+	Ui.list(Enum.FillDirection.Horizontal, 8, Enum.HorizontalAlignment.Left).Parent = tools
+	Ui.button("Actualiser", C.Button, function()
+		feedbackList = nil
+		sendLobby("feedbackList")
+		render()
+	end, { Size = UDim2.fromOffset(130, 36), LayoutOrder = 1, Parent = tools })
+	Ui.button(if feedbackShowDone then "Masquer les traités" else "Voir les traités", C.PanelLight, function()
+		feedbackShowDone = not feedbackShowDone
+		render()
+	end, { Size = UDim2.fromOffset(190, 36), LayoutOrder = 2, Parent = tools })
+
+	local scroll = Ui.new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, -78),
+		Position = UDim2.fromOffset(0, 78),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		Parent = right,
+	})
+	Ui.scrollList(8).Parent = scroll
+	if feedbackList == nil then
+		Ui.label("Chargement...", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 18, Parent = scroll })
+		return
+	end
+	local shown = 0
+	for i, entry in feedbackList :: { any } do
+		if feedbackShowDone or not entry.done then
+			shown += 1
+			local row = panel({
+				BackgroundColor3 = if entry.done then C.Panel else C.PanelLight,
+				Size = UDim2.new(1, -10, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				LayoutOrder = i,
+				Parent = scroll,
+			})
+			Ui.padding(10).Parent = row
+			local isBug = entry.kind == "bug"
+			local date = os.date("%d/%m/%Y %H:%M", entry.time)
+			Ui.label((if isBug then "[BUG] " else "[IDÉE] ") .. tostring(entry.name) .. "  -  " .. tostring(date) .. (if entry.done then "  (traité)" else ""), {
+				Size = UDim2.new(1, -230, 0, 20),
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextColor3 = if isBug then C.Bad else C.Good,
+				MaxText = 16,
+				Parent = row,
+			})
+			Ui.new("TextLabel", {
+				Text = tostring(entry.text),
+				BackgroundTransparency = 1,
+				TextColor3 = C.Text,
+				Font = Ui.FontLight,
+				TextSize = 16,
+				TextWrapped = true,
+				TextXAlignment = Enum.TextXAlignment.Left,
+				TextYAlignment = Enum.TextYAlignment.Top,
+				Size = UDim2.new(1, 0, 0, 0),
+				AutomaticSize = Enum.AutomaticSize.Y,
+				Position = UDim2.fromOffset(0, 26),
+				Parent = row,
+			})
+			Ui.button(if entry.done then "À faire" else "Traité", C.Good, function()
+				sendLobby("feedbackDone", { id = entry.id, done = not entry.done })
+			end, { Size = UDim2.fromOffset(100, 30), Position = UDim2.new(1, -210, 0, -4), TextColor3 = Color3.fromRGB(20, 50, 30), Parent = row })
+			Ui.button("Supprimer", C.Bad, function()
+				sendLobby("feedbackDelete", { id = entry.id })
+			end, { Size = UDim2.fromOffset(104, 30), Position = UDim2.new(1, -104, 0, -4), Parent = row })
+		end
+	end
+	if shown == 0 then
+		Ui.label("Aucun message pour l'instant.", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 18, Parent = scroll })
+	end
+end
+
+local function renderFeedback(area: Frame)
+	local isAdmin = player:GetAttribute("NuagioAdmin") == true
+	local left = panel({ Size = UDim2.new(if isAdmin then 0.4 else 1, -10, 1, 0), Parent = area })
+	Ui.padding(18).Parent = left
+	Ui.label("Une idée ? Un bug ? Dis-le-nous !", { Size = UDim2.new(1, 0, 0, 30), TextColor3 = C.Accent, MaxText = 24, Parent = left })
+
+	local kinds = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), Position = UDim2.fromOffset(0, 40), Parent = left })
+	Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left).Parent = kinds
+	for i, k in { { id = "idee", name = "Idée" }, { id = "bug", name = "Bug" } } do
+		local selected = feedbackKind == k.id
+		Ui.button(k.name, if selected then C.Accent else C.PanelLight, function()
+			feedbackKind = k.id
+			render()
+		end, { Size = UDim2.fromOffset(130, 42), LayoutOrder = i, TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text, Parent = kinds })
+	end
+
+	local box = Ui.new("TextBox", {
+		Size = UDim2.new(1, 0, 1, -200),
+		Position = UDim2.fromOffset(0, 94),
+		BackgroundColor3 = C.PanelLight,
+		TextColor3 = C.Text,
+		PlaceholderColor3 = C.TextDim,
+		PlaceholderText = if feedbackKind == "bug"
+			then "Décris le bug : ce que tu faisais, ce qui s'est passé, ce que tu attendais..."
+			else "Décris ton idée pour améliorer Nuagio...",
+		Text = feedbackText,
+		Font = Ui.FontLight,
+		TextSize = 18,
+		TextWrapped = true,
+		MultiLine = true,
+		ClearTextOnFocus = false,
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextYAlignment = Enum.TextYAlignment.Top,
+		Parent = left,
+	}, { Ui.corner(10), Ui.padding(10) } :: { any })
+	local counter = Ui.label("", {
+		Size = UDim2.new(1, 0, 0, 20),
+		Position = UDim2.new(0, 0, 1, -100),
+		TextXAlignment = Enum.TextXAlignment.Right,
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 15,
+		Parent = left,
+	})
+	local function updateCounter()
+		local length = utf8.len(feedbackText) or #feedbackText
+		counter.Text = length .. " / 500"
+		counter.TextColor3 = if length > 500 then C.Bad else C.TextDim
+	end
+	updateCounter()
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		feedbackText = box.Text
+		updateCounter()
+	end)
+	Ui.button("Envoyer", C.Good, function()
+		sendLobby("sendFeedback", { kind = feedbackKind, text = feedbackText })
+		feedbackText = ""
+		render()
+	end, { Size = UDim2.new(1, 0, 0, 50), Position = UDim2.new(0, 0, 1, -72), TextColor3 = Color3.fromRGB(20, 50, 30), Parent = left })
+	Ui.label("Les messages sont vérifiés par le filtre de Roblox. Merci de ton aide !", {
+		Size = UDim2.new(1, 0, 0, 18),
+		Position = UDim2.new(0, 0, 1, -18),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 14,
+		Parent = left,
+	})
+
+	if isAdmin then
+		local right = panel({ Size = UDim2.new(0.6, -10, 1, 0), Position = UDim2.new(0.4, 10, 0, 0), Parent = area })
+		Ui.padding(18).Parent = right
+		renderFeedbackAdmin(right)
+	end
+end
+
 -- Menu principal -------------------------------------------------------------------
 
 local TABS = {
@@ -447,6 +606,7 @@ local TABS = {
 	{ id = "ranked", name = "Classé" },
 	{ id = "rules", name = "Règles" },
 	{ id = "collection", name = "Collection" },
+	{ id = "feedback", name = "Idées & bugs" },
 }
 
 local function renderMenu()
@@ -486,10 +646,12 @@ local function renderMenu()
 			tab = t.id
 			if t.id == "ranked" then
 				sendLobby("leaderboard")
+			elseif t.id == "feedback" and player:GetAttribute("NuagioAdmin") then
+				sendLobby("feedbackList")
 			end
 			render()
 		end, {
-			Size = UDim2.fromOffset(170, 46),
+			Size = UDim2.fromOffset(160, 46),
 			LayoutOrder = i,
 			TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text,
 			Parent = bar,
@@ -503,6 +665,8 @@ local function renderMenu()
 		renderRules(area)
 	elseif tab == "collection" then
 		renderCollection(area)
+	elseif tab == "feedback" then
+		renderFeedback(area)
 	else
 		renderPlay(area)
 	end
@@ -658,7 +822,7 @@ local function renderRoom(room: any)
 		CanvasSize = UDim2.new(),
 		Parent = side,
 	})
-	Ui.list(Enum.FillDirection.Vertical, 6).Parent = scroll
+	Ui.scrollList(6).Parent = scroll
 	local seated = {}
 	for _, seat in room.seats do
 		seated[seat.id] = true
@@ -1211,6 +1375,13 @@ end)
 remotes.Leaderboard.OnClientEvent:Connect(function(data: any)
 	leaderboard = data
 	if tab == "ranked" and not lobby.myRoom and view == nil then
+		render()
+	end
+end)
+
+remotes.Feedback.OnClientEvent:Connect(function(data: any)
+	feedbackList = data
+	if tab == "feedback" and not lobby.myRoom and view == nil then
 		render()
 	end
 end)
