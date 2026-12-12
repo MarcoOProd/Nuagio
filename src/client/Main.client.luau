@@ -18,6 +18,7 @@ local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
 local Animator = require(script.Parent:WaitForChild("Animator"))
 local Sfx = require(script.Parent:WaitForChild("Sfx"))
+local Gamepad = require(script.Parent:WaitForChild("Gamepad"))
 local UserInputService = game:GetService("UserInputService")
 
 local player = Players.LocalPlayer
@@ -47,6 +48,13 @@ local renderGen = 0
 local delayScoreboard = false
 local tutorialPrompted = false
 local coachNote: { text: string, untilTime: number }? = nil -- message ponctuel du guide
+-- Manette : raccourcis et aide de l'écran affiché (remplis à chaque rendu).
+local padActions: { [Enum.KeyCode]: () -> () } = {}
+local padHints: { Gamepad.Hint } = {}
+local function padAction(key: Enum.KeyCode, text: string, fn: () -> ())
+	padActions[key] = fn
+	table.insert(padHints, { key = key, text = text })
+end
 local isTouch = UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled
 
 Ui.setClickHandler(function()
@@ -81,12 +89,29 @@ local root = Ui.new("Frame", {
 -- rétrécit sur les petits écrans (téléphones) en gardant les mêmes proportions.
 local DESIGN_W, DESIGN_H = 1150, 640
 local uiScale = Ui.new("UIScale", { Scale = 1, Parent = root })
+-- Sur télé, certains écrans coupent les bords : on garde 5 % de marge de chaque côté.
+local TV_SAFE = if Gamepad.tenFoot then 0.9 else 1
+if Gamepad.tenFoot then
+	Ui.new("UIPadding", {
+		PaddingLeft = UDim.new(0.05, 0),
+		PaddingRight = UDim.new(0.05, 0),
+		PaddingTop = UDim.new(0.05, 0),
+		PaddingBottom = UDim.new(0.05, 0),
+		Parent = root,
+	})
+	-- Recommandation Roblox pour les consoles : pas de fenêtre de discussion.
+	pcall(function()
+		game:GetService("TextChatService").ChatWindowConfiguration.Enabled = false
+	end)
+end
 local function updateScale()
-	local size = gui.AbsoluteSize
+	local size = gui.AbsoluteSize * TV_SAFE
 	if size.X <= 0 or size.Y <= 0 then
 		return
 	end
-	local scale = math.clamp(math.min(size.X / DESIGN_W, size.Y / DESIGN_H), 0.4, 1)
+	-- Sur console (télé), l'interface grandit pour rester lisible de loin.
+	local maxScale = if Gamepad.tenFoot then 1.7 else 1
+	local scale = math.clamp(math.min(size.X / DESIGN_W, size.Y / DESIGN_H), 0.4, maxScale)
 	uiScale.Scale = scale
 	root.Size = UDim2.fromScale(1 / scale, 1 / scale)
 end
@@ -94,7 +119,7 @@ updateScale()
 
 -- Taille utile de l'écran, dans les unités de l'interface (après mise à l'échelle).
 local function canvasSize(): Vector2
-	return gui.AbsoluteSize / uiScale.Scale
+	return gui.AbsoluteSize * TV_SAFE / uiScale.Scale
 end
 
 Animator.init(gui)
@@ -882,11 +907,183 @@ local function renderFeedback(area: Frame)
 	end
 end
 
+-- Onglet : profil et statistiques -----------------------------------------------------
+
+local NO_RECORD = 9999
+
+local function timeAgo(t: any): string
+	if type(t) ~= "number" then
+		return ""
+	end
+	local seconds = math.max(0, os.time() - t)
+	if seconds < 60 then
+		return "à l'instant"
+	elseif seconds < 3600 then
+		return "il y a " .. math.floor(seconds / 60) .. " min"
+	elseif seconds < 86400 then
+		return "il y a " .. math.floor(seconds / 3600) .. " h"
+	end
+	return "il y a " .. math.floor(seconds / 86400) .. " j"
+end
+
+local function placeText(place: number): string
+	return if place == 1 then "1er" else place .. "e"
+end
+
+local avatarCache: string? = nil
+
+local function renderProfile(area: Frame)
+	local p = profile or {}
+	local tier = myTier()
+	local bestTier = Ranks.tierFor(p.best or 0)
+
+	-- Identité
+	local left = panel({ Size = UDim2.new(0.27, -10, 1, 0), Parent = area })
+	Ui.padding(16).Parent = left
+	Ui.list(Enum.FillDirection.Vertical, 8).Parent = left
+	local avatar = Ui.new("ImageLabel", {
+		Size = UDim2.fromOffset(110, 110),
+		BackgroundColor3 = C.PanelLight,
+		Image = avatarCache or "",
+		LayoutOrder = 1,
+		Parent = left,
+	}, { Ui.round(), Ui.stroke(tier.color, 3) } :: { any })
+	if not avatarCache then
+		task.spawn(function()
+			local ok, image = pcall(function()
+				return Players:GetUserThumbnailAsync(player.UserId, Enum.ThumbnailType.HeadShot, Enum.ThumbnailSize.Size150x150)
+			end)
+			if ok and type(image) == "string" then
+				avatarCache = image
+				if avatar.Parent then
+					avatar.Image = image
+				end
+			end
+		end)
+	end
+	Ui.label(player.DisplayName, { Size = UDim2.new(1, 0, 0, 30), LayoutOrder = 2, MaxText = 26, Parent = left })
+	Ui.label("@" .. player.Name, { Size = UDim2.new(1, 0, 0, 18), TextColor3 = C.TextDim, Font = Ui.FontLight, LayoutOrder = 3, MaxText = 15, Parent = left })
+	Ui.label(tier.name .. "  |  " .. (p.points or 0) .. " pts", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = tier.color, LayoutOrder = 4, MaxText = 22, Parent = left })
+	Ui.label("Meilleur rang : " .. bestTier.name, { Size = UDim2.new(1, 0, 0, 20), TextColor3 = C.TextDim, Font = Ui.FontLight, LayoutOrder = 5, MaxText = 16, Parent = left })
+	Ui.label("Saison : niveau " .. Cosmetics.seasonLevel(p.seasonXp or 0) .. " / " .. Cosmetics.SEASON_MAX_LEVEL, {
+		Size = UDim2.new(1, 0, 0, 20),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		LayoutOrder = 6,
+		MaxText = 16,
+		Parent = left,
+	})
+	local backRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 70), LayoutOrder = 7, Parent = left })
+	CardView.create({ up = false, gone = false }, { Size = UDim2.fromOffset(50, 70), Parent = backRow }, nil, { back = p.back })
+	Ui.label(Cosmetics.nameOf(p.back or "fer"), {
+		Size = UDim2.new(1, -60, 0, 22),
+		Position = UDim2.new(0, 60, 0.5, -11),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		MaxText = 16,
+		Parent = backRow,
+	})
+
+	-- Statistiques
+	local games = p.games or 0
+	local wins = p.wins or 0
+	local rounds = p.rounds or 0
+	local stats = {
+		{ "Parties jouées", tostring(games) },
+		{ "Victoires", if games > 0 then string.format("%d (%d %%)", wins, math.floor(wins / games * 100 + 0.5)) else "0" },
+		{ "Série en cours", tostring(p.streak or 0) },
+		{ "Meilleure série", tostring(p.bestStreak or 0) },
+		{ "Manches jouées", tostring(rounds) },
+		{ "Score moyen / manche", if rounds > 0 then string.format("%.1f", (p.roundSum or 0) / rounds) else "-" },
+		{ "Meilleure manche", if (p.bestRound or NO_RECORD) < NO_RECORD then tostring(p.bestRound) else "-" },
+		{ "Meilleur total final", if (p.bestTotal or NO_RECORD) < NO_RECORD then tostring(p.bestTotal) else "-" },
+		{ "Colonnes alignées", tostring(p.columns or 0) },
+		{ "Fins de manche réussies", string.format("%d / %d", p.finishWins or 0, p.finishes or 0) },
+		{ "Parties classées", tostring(p.rankedGames or 0) },
+		{ "Victoires classées", tostring(p.rankedWins or 0) },
+	}
+	local middle = panel({ Size = UDim2.new(0.41, -10, 1, 0), Position = UDim2.new(0.27, 0, 0, 0), Parent = area })
+	Ui.padding(14).Parent = middle
+	Ui.label("Statistiques", { Size = UDim2.new(1, 0, 0, 28), TextColor3 = C.Accent, MaxText = 22, Parent = middle })
+	local tiles = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -36), Position = UDim2.fromOffset(0, 36), Parent = middle })
+	Ui.new("UIGridLayout", {
+		CellSize = UDim2.new(0.5, -5, 1 / 6, -6),
+		CellPadding = UDim2.fromOffset(10, 6),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = tiles,
+	})
+	for i, entry in stats do
+		local tile = panel({ BackgroundColor3 = C.PanelLight, LayoutOrder = i, Parent = tiles })
+		Ui.label(entry[1], {
+			Size = UDim2.new(1, -12, 0.42, 0),
+			Position = UDim2.new(0, 6, 0.06, 0),
+			TextColor3 = C.TextDim,
+			Font = Ui.FontLight,
+			MaxText = 14,
+			Parent = tile,
+		})
+		Ui.label(entry[2], { Size = UDim2.new(1, -12, 0.46, 0), Position = UDim2.new(0, 6, 0.48, 0), MaxText = 22, Parent = tile })
+	end
+
+	-- Dernières parties
+	local right = panel({ Size = UDim2.new(0.32, 0, 1, 0), Position = UDim2.new(0.68, 0, 0, 0), Parent = area })
+	Ui.padding(14).Parent = right
+	Ui.label("Dernières parties", { Size = UDim2.new(1, 0, 0, 28), TextColor3 = C.Accent, MaxText = 22, Parent = right })
+	local list = Ui.new("ScrollingFrame", {
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		Size = UDim2.new(1, 0, 1, -36),
+		Position = UDim2.fromOffset(0, 36),
+		CanvasSize = UDim2.new(),
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		ScrollBarThickness = 6,
+		Parent = right,
+	})
+	Ui.scrollList(6).Parent = list
+	local history = if type(p.history) == "table" then p.history else {}
+	if #history == 0 then
+		Ui.label("Aucune partie pour l'instant. Lance-toi !", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 16, Parent = list })
+	end
+	for i, match in history do
+		if type(match) ~= "table" then
+			continue
+		end
+		local won = match.won == true
+		local row = panel({ BackgroundColor3 = if won then Color3.fromRGB(40, 95, 70) else C.PanelLight, Size = UDim2.new(1, -8, 0, 44), LayoutOrder = i, Parent = list })
+		local place = tonumber(match.place) or 0
+		local count = tonumber(match.players) or 0
+		Ui.label(string.format("%s / %d%s", placeText(place), count, if match.ranked then "  |  Classée" else ""), {
+			Size = UDim2.new(0.62, 0, 0, 20),
+			Position = UDim2.fromOffset(8, 3),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = if won then C.Good else C.Text,
+			MaxText = 16,
+			Parent = row,
+		})
+		Ui.label(timeAgo(match.t), {
+			Size = UDim2.new(0.62, 0, 0, 16),
+			Position = UDim2.fromOffset(8, 24),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = C.TextDim,
+			Font = Ui.FontLight,
+			MaxText = 13,
+			Parent = row,
+		})
+		Ui.label((tonumber(match.total) or 0) .. " pts", {
+			Size = UDim2.new(0.36, -8, 1, -8),
+			Position = UDim2.new(0.64, 0, 0, 4),
+			TextXAlignment = Enum.TextXAlignment.Right,
+			MaxText = 20,
+			Parent = row,
+		})
+	end
+end
+
 -- Menu principal -------------------------------------------------------------------
 
 local TABS = {
 	{ id = "play", name = "Jouer" },
 	{ id = "ranked", name = "Classé" },
+	{ id = "profile", name = "Profil" },
 	{ id = "season", name = "Saison" },
 	{ id = "shop", name = "Boutique" },
 	{ id = "collection", name = "Collection" },
@@ -944,18 +1141,36 @@ local function renderMenu()
 
 	local bar = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.84, 0, 0, 48), Position = UDim2.fromScale(0.08, 0.19), Parent = root })
 	Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left).Parent = bar
+	local function selectTab(id: string)
+		tab = id
+		if id == "ranked" then
+			sendLobby("leaderboard")
+		elseif id == "feedback" and player:GetAttribute("NuagioAdmin") then
+			sendLobby("feedbackList")
+		end
+		render()
+	end
+	local currentIndex = 1
+	for i, t in TABS do
+		if t.id == tab then
+			currentIndex = i
+		end
+	end
+	padAction(Enum.KeyCode.ButtonL1, "Onglet précédent", function()
+		Sfx.play("click")
+		selectTab(TABS[(currentIndex - 2) % #TABS + 1].id)
+	end)
+	padAction(Enum.KeyCode.ButtonR1, "Onglet suivant", function()
+		Sfx.play("click")
+		selectTab(TABS[currentIndex % #TABS + 1].id)
+	end)
 	for i, t in TABS do
 		local selected = tab == t.id
 		Ui.button(t.name, if selected then C.Accent else C.Panel, function()
-			tab = t.id
-			if t.id == "ranked" then
-				sendLobby("leaderboard")
-			elseif t.id == "feedback" and player:GetAttribute("NuagioAdmin") then
-				sendLobby("feedbackList")
-			end
-			render()
+			selectTab(t.id)
 		end, {
-			Size = UDim2.fromOffset(150, 46),
+			Nav = "tab",
+			Size = UDim2.new(1 / #TABS, -10 * (#TABS - 1) / #TABS, 0, 46),
 			LayoutOrder = i,
 			TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text,
 			Parent = bar,
@@ -975,6 +1190,8 @@ local function renderMenu()
 		renderShop(area)
 	elseif tab == "season" then
 		renderSeason(area)
+	elseif tab == "profile" then
+		renderProfile(area)
 	else
 		renderPlay(area)
 	end
@@ -1184,6 +1401,10 @@ local function showInvite(data: any)
 		popup:Destroy()
 	end, { Size = UDim2.new(0.48, 0, 0, 44), Position = UDim2.new(0.52, 0, 1, -44), ZIndex = 56, Parent = popup })
 	TweenService:Create(popup, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Position = UDim2.new(0.5, 0, 0, 20) }):Play()
+	-- À la manette, on ne vole pas la sélection pendant une partie.
+	if view == nil then
+		Gamepad.focus(popup)
+	end
 	task.delay(20, function()
 		if popup.Parent then
 			popup:Destroy()
@@ -1255,6 +1476,7 @@ local function grid(parent: Instance, p: any, cardWidth: number, selectable: ((n
 		if clickable then
 			CardView.highlight(card)
 		end
+		card:SetAttribute("Nav", "slot" .. i)
 		refs.slots[p.id][i] = card
 	end
 	return frame
@@ -1268,6 +1490,7 @@ local function scoreboard(v: any)
 		ZIndex = 10,
 		Parent = root,
 	})
+	Gamepad.focus(overlay)
 	local box = panel({
 		Size = UDim2.fromScale(0.55, 0.75),
 		Position = UDim2.fromScale(0.5, 0.5),
@@ -1376,6 +1599,9 @@ local function statusText(v: any, me: any): string
 end
 
 local function displayName(p: any): string
+	if p.away then
+		return p.name .. " (déconnecté)"
+	end
 	if p.rank and not p.isBot then
 		return p.name .. " [" .. p.rank .. "]"
 	end
@@ -1559,6 +1785,22 @@ local function renderGame(v: any)
 	refs.discard = pile("Défausse", if v.discardTop ~= nil then { up = true, gone = false, card = v.discardTop } else nil, 2, canDraw and v.discardTop ~= nil, function()
 		sendGame("takeDiscard")
 	end)
+	local deckCard = refs.deck :: GuiObject
+	deckCard:SetAttribute("Nav", "deck");
+	(refs.discard :: GuiObject):SetAttribute("Nav", "discard")
+	if canDraw then
+		deckCard:SetAttribute("NavDefault", true)
+		padAction(Enum.KeyCode.ButtonX, "Piocher", function()
+			Sfx.play("click")
+			sendGame("drawDeck")
+		end)
+		if v.discardTop ~= nil then
+			padAction(Enum.KeyCode.ButtonY, "Prendre la défausse", function()
+				Sfx.play("click")
+				sendGame("takeDiscard")
+			end)
+		end
+	end
 
 	-- Emplacement de la carte piochée (toujours présent pour garder la mise en page stable).
 	local holder = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0, 260, 1, 0), LayoutOrder = 3, Parent = center })
@@ -1569,14 +1811,24 @@ local function renderGame(v: any)
 		local whose = if myTurn then "Ta carte" else "Carte de " .. nameOf(v, v.currentId)
 		Ui.label(whose, { Size = UDim2.new(0, 90, 0, 20), Position = UDim2.new(0, 0, 1, -20), TextColor3 = C.TextDim, MaxText = 16, Parent = holder })
 		if myTurn and v.drawnFrom == "deck" and me then
-			Ui.button(if discardMode then "Annuler" else "Défausser", if discardMode then C.PanelLight else C.Bad, function()
+			local function toggleDiscard()
 				if hiddenCount(me) == 0 then
 					sendGame("discardAndReveal", nil)
 					return
 				end
 				discardMode = not discardMode
 				render()
-			end, { Size = UDim2.new(0, 150, 0, 46), Position = UDim2.new(0, 104, 0.5, -34), Parent = holder })
+			end
+			Ui.button(if discardMode then "Annuler" else "Défausser", if discardMode then C.PanelLight else C.Bad, toggleDiscard, {
+				Size = UDim2.new(0, 150, 0, 46),
+				Position = UDim2.new(0, 104, 0.5, -34),
+				Nav = "discardToggle",
+				Parent = holder,
+			})
+			padAction(Enum.KeyCode.ButtonB, if discardMode then "Annuler" else "Défausser", function()
+				Sfx.play("click")
+				toggleDiscard()
+			end)
 		end
 	else
 		-- Repère invisible : c'est ici qu'atterrit la prochaine carte piochée.
@@ -1587,9 +1839,11 @@ local function renderGame(v: any)
 
 	-- Ma grille
 	if me then
+		-- À la manette, on laisse la place à la barre d'aide en bas.
+		local padSpace = if Gamepad.isActive() then 34 else 0
 		local bottom = panel({
-			Size = UDim2.new(0.9, 0, 0.5, -96),
-			Position = UDim2.new(0.5, 0, 1, -10),
+			Size = UDim2.new(0.9, 0, 0.5, -96 - padSpace),
+			Position = UDim2.new(0.5, 0, 1, -10 - padSpace),
 			AnchorPoint = Vector2.new(0.5, 1),
 			BackgroundColor3 = if myTurn then C.PanelLight else C.Panel,
 			Parent = root,
@@ -1616,7 +1870,7 @@ local function renderGame(v: any)
 			MaxText = 20,
 			Parent = bottom,
 		})
-		local availableH = math.max(120, viewport.Y * 0.5 - 96 - 50)
+		local availableH = math.max(120, viewport.Y * 0.5 - 96 - 50 - padSpace)
 		local cardW = math.clamp((availableH - 12) / Config.ROWS * 0.72, 30, 90)
 
 		local function selectable(_i: number, slot: any): boolean
@@ -1645,6 +1899,16 @@ local function renderGame(v: any)
 			end
 		end
 		local g = grid(bottom, me, cardW, selectable, onSlot)
+		-- Manette : première carte jouable sélectionnée par défaut.
+		for i, slot in me.grid do
+			if selectable(i, slot) then
+				local card = refs.slots[me.id] and refs.slots[me.id][i]
+				if card then
+					card:SetAttribute("NavDefault", true)
+				end
+				break
+			end
+		end
 		g.Position = UDim2.new(0.5, 0, 0, 38)
 		g.AnchorPoint = Vector2.new(0.5, 0)
 	end
@@ -1672,6 +1936,9 @@ end
 
 render = function()
 	renderGen += 1
+	Gamepad.beforeRender()
+	padActions = {}
+	padHints = {}
 	Ui.clear(root)
 	table.clear(timerLabels)
 	refs = Animator.newRefs()
@@ -1684,6 +1951,7 @@ render = function()
 	else
 		renderMenu()
 	end
+	Gamepad.afterRender(padActions, padHints)
 end
 
 RunService.RenderStepped:Connect(function()
@@ -1828,6 +2096,7 @@ local function showTutorialPrompt()
 	Ui.button("Plus tard", C.PanelLight, function()
 		popup:Destroy()
 	end, { Size = UDim2.new(0.4, 0, 0, 48), Position = UDim2.new(0.6, 0, 1, -48), ZIndex = 56, Parent = popup })
+	Gamepad.focus(popup)
 end
 
 remotes.Profile.OnClientEvent:Connect(function(data: any, saved: boolean)
@@ -1837,7 +2106,12 @@ remotes.Profile.OnClientEvent:Connect(function(data: any, saved: boolean)
 		Sfx.setEnabled(data.sfx ~= false, data.music ~= false)
 		if not tutorialPrompted and data.tutorialDone == false and (data.games or 0) == 0 then
 			tutorialPrompted = true
-			showTutorialPrompt()
+			-- Pas de proposition si le joueur revient dans une partie en cours.
+			task.delay(1.5, function()
+				if not lobby.myRoom and view == nil then
+					showTutorialPrompt()
+				end
+			end)
 		end
 	end
 	if not lobby.myRoom and view == nil then
@@ -1904,5 +2178,9 @@ gui:GetPropertyChangedSignal("AbsoluteSize"):Connect(function()
 end)
 
 Sfx.setEnabled(true, true)
+-- Manette : passer de la souris/tactile à la manette redessine l'écran (barre d'aide).
+Gamepad.init(gui, root, function()
+	render()
+end)
 render()
 sendLobby("refresh")

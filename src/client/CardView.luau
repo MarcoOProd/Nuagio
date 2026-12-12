@@ -147,6 +147,8 @@ function CardView.create(data: CardData?, props: { [string]: any }?, onClick: ((
 		Ui.stroke(Color3.fromRGB(255, 255, 255), 2, 0.3).Parent = card
 	end
 
+	-- Manette : seules les cartes jouables sont sélectionnables.
+	card.Selectable = onClick ~= nil
 	if onClick then
 		card.Activated:Connect(onClick)
 	end

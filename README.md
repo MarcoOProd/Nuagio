@@ -124,6 +124,40 @@ L'interface s'adapte à la taille de l'écran. Elle évite l'encoche des télép
 3. Lance **Play** et vérifie le menu, une partie et la boutique. Les clics de la souris simulent le doigt.
 4. Teste aussi une **tablette** (iPad) et un **petit écran** (iPhone SE).
 
+### Jouer à la manette et sur console (Xbox, PlayStation)
+
+Le jeu se joue entièrement à la manette :
+
+| Bouton (Xbox / PlayStation) | Action |
+|---|---|
+| Croix directionnelle ou stick gauche | Passer d'un bouton ou d'une carte à l'autre (cadre jaune) |
+| A / Croix | Valider (cliquer) |
+| X / Carré | Piocher |
+| Y / Triangle | Prendre la carte de la défausse |
+| B / Rond | Défausser la carte piochée (ou Annuler) |
+| LB / RB (L1 / R1) | Onglet précédent / suivant dans le menu |
+| Stick droit | Faire défiler les listes (règles, historique...) |
+
+Une barre en bas de l'écran rappelle les boutons, avec les icônes de la manette du joueur. Sur console, l'interface est agrandie pour la télé, garde une marge sur les bords (zone sûre des téléviseurs) et la fenêtre de discussion est masquée, comme le recommande Roblox.
+
+**Tester dans Studio** : branche une manette Xbox ou PlayStation sur ton PC et lance **Play** : dès que tu touches la manette, la sélection apparaît. Pour voir l'affichage télé : onglet **Test** > **Appareil** > **Xbox One** (ou une télé 1080p).
+
+**Publier sur console** : sur le Creator Dashboard, ouvre ton jeu > **Configure** > **Places/Settings** et coche **Console** dans les appareils autorisés. Roblox demande aussi de remplir le **questionnaire de classification** (Maturity & Compliance) pour les jeux sur console.
+
+### Profil et statistiques
+
+L'onglet **Profil** affiche l'avatar du joueur, son rang, son niveau de saison, son dos de carte, 12 statistiques (parties, victoires et pourcentage, séries, manches, score moyen par manche, meilleure manche, meilleur total, colonnes alignées, fins de manche réussies, parties et victoires classées) et l'historique des 10 dernières parties. Tout est sauvegardé avec le profil (DataStore).
+
+### Reconnexion en cours de partie
+
+Si un joueur perd la connexion ou ferme le jeu pendant une partie, sa place est gardée **2 minutes** (`Config.RECONNECT_TIME`). Un bot joue pour lui en attendant et les autres voient « (déconnecté) » à côté de son nom. S'il était le seul humain, la partie se met en pause.
+
+- S'il revient sur le **même serveur**, il retrouve sa partie directement.
+- S'il arrive sur un **autre serveur**, le jeu le renvoie vers sa partie (MemoryStoreService + téléportation). La téléportation ne marche que dans le jeu publié, pas dans Studio.
+- Passé le délai, le bot garde la place. En classé, cela compte comme un abandon (`-15` points). Le bouton **Quitter** reste un abandon immédiat.
+
+**Tester** : le plus fiable est le jeu publié. Lance une partie, quitte le jeu avec le menu Roblox (pas avec le bouton Quitter de la table), puis rejoins le jeu dans les 2 minutes. Dans Studio (**Test** > **Clients and Servers**), fermer la fenêtre d'un joueur montre bien le bot qui prend le relais et « (déconnecté) », mais Studio ne permet pas toujours de revenir avec le même joueur de test.
+
 ## 6. Publier le jeu
 
 1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
@@ -162,12 +196,12 @@ Tout se règle dans `src/shared/Ranks.luau`.
 
 ## Fonctionnement en ligne
 
-- **Menu** : 7 onglets, Jouer, Classé, Saison, Boutique, Collection, Règles et Idées & bugs.
+- **Menu** : 8 onglets, Jouer, Classé, Profil, Saison, Boutique, Collection, Règles et Idées & bugs.
 - **Émotes gratuites** pendant les parties (bulles au-dessus des joueurs).
 - **Tables** : « Partie rapide » (4 places, complétée par des bots au bout de 10 secondes) ou table de 2 à 8 places, publique ou privée. L'hôte y invite des amis, ajoute des bots et lance la partie.
 - **Animations** : les cartes se retournent, la carte piochée vole jusqu'au centre puis jusqu'à ta grille, l'ancienne carte part vers la défausse, et les colonnes alignées éclatent en éclats de cristal.
 - **Serveur seul juge** : toute la logique tourne sur le serveur. Les clients ne voient jamais les cartes cachées des autres.
-- **Minuteurs** : 30 secondes par tour. Si un joueur ne joue pas, le serveur joue à sa place. Si un joueur quitte, un bot le remplace.
+- **Minuteurs** : 30 secondes par tour. Si un joueur ne joue pas, le serveur joue à sa place. Si un joueur quitte, un bot le remplace. S'il est juste déconnecté, il a 2 minutes pour revenir.
 
 ## Organisation du code
 
@@ -184,8 +218,10 @@ Tout se règle dans `src/shared/Ranks.luau`.
 | `src/server/ProfileStore.luau` | ServerScriptService.Server | Sauvegarde des profils (DataStore) et Top 10 |
 | `src/server/RoomManager.luau` | ServerScriptService.Server | Tables, matchmaking, lancement |
 | `src/server/GameSession.luau` | ServerScriptService.Server | Partie en cours, minuteurs, bots |
+| `src/server/Reconnect.luau` | ServerScriptService.Server | Reconnexion vers le bon serveur (MemoryStore) |
 | `src/server/World.luau` | ServerScriptService.Server | Décor des îles flottantes |
 | `src/client/Main.client.luau` | StarterPlayerScripts.Client | Interface : menu, salon, table de jeu |
+| `src/client/Gamepad.luau` | StarterPlayerScripts.Client | Manette et console : sélection, raccourcis, aide |
 | `src/client/Sfx.luau` | StarterPlayerScripts.Client | Sons et musique |
 | `src/client/BackAnim.luau` | StarterPlayerScripts.Client | Dos de cartes animés |
 | `src/client/Animator.luau` | StarterPlayerScripts.Client | Animations des cartes |

@@ -128,16 +128,31 @@ function Ui.button(text: string, color: Color3?, onClick: (() -> ())?, props: { 
 		AutoButtonColor = true,
 		Size = UDim2.new(0, 220, 0, 48),
 	}
+	local nav: any = text
+	local navDefault = false
 	if props then
 		for k, v in props do
-			base[k] = v
+			if k == "Nav" then
+				nav = v
+			elseif k == "NavDefault" then
+				navDefault = v == true
+			else
+				base[k] = v
+			end
 		end
 	end
+	-- Manette : seuls les boutons actifs sont sélectionnables. « Nav » sert à
+	-- retrouver le même bouton après un rafraîchissement de l'écran.
+	base.Selectable = onClick ~= nil
 	local button = Ui.new("TextButton", base, {
 		Ui.corner(12),
 		Ui.new("UITextSizeConstraint", { MaxTextSize = 26 }),
 		Ui.new("UIPadding", { PaddingLeft = UDim.new(0, 10), PaddingRight = UDim.new(0, 10), PaddingTop = UDim.new(0, 6), PaddingBottom = UDim.new(0, 6) }),
 	})
+	button:SetAttribute("Nav", nav)
+	if navDefault then
+		button:SetAttribute("NavDefault", true)
+	end
 	if onClick then
 		button.Activated:Connect(function()
 			if clickHandler then

@@ -15,6 +15,7 @@ local GameSession = require(script.Parent:WaitForChild("GameSession"))
 local ProfileStore = require(script.Parent:WaitForChild("ProfileStore"))
 local FeedbackStore = require(script.Parent:WaitForChild("FeedbackStore"))
 local ShopService = require(script.Parent:WaitForChild("ShopService"))
+local Reconnect = require(script.Parent:WaitForChild("Reconnect"))
 
 type Seat = GameSession.Seat
 
@@ -40,6 +41,9 @@ local RoomManager = {}
 local remotes: { [string]: RemoteEvent } = {}
 local rooms: { [number]: Room } = {}
 local playerRoom: { [number]: number } = {} -- UserId -> id de table
+-- Joueurs déconnectés en pleine partie, en attente de leur retour : UserId -> jeton.
+local awayPlayers: { [number]: number } = {}
+local awayToken = 0
 local nextRoomId = 1
 -- Les bots ont des identifiants très négatifs : dans Studio, les joueurs de test
 -- ont des UserId -1, -2... qu'il ne faut pas confondre avec des bots.
@@ -201,13 +205,8 @@ local function applyRankedResults(room: Room, session: GameSession.Session)
 	local players = session.state.players
 	local count = #players
 	for _, p in players do
-		if not p.isBot and not room.leavers[p.id] then
-			local place = 1
-			for _, other in players do
-				if other.total < p.total then
-					place += 1
-				end
-			end
+		if session:isMember(p.id) and not room.leavers[p.id] then
+			local place = session:placeOf(p.id)
 			local delta = Ranks.pointsForPlace(place, count)
 			local gained, before, after, newBack = ProfileStore.applyRanked(p.id, delta, place == 1)
 			local text = string.format("Classé : %s%d points (%s)", if gained >= 0 then "+" else "", gained, after)
@@ -225,6 +224,21 @@ local function applyRankedResults(room: Room, session: GameSession.Session)
 	end
 end
 
+-- Fin de l'attente d'un joueur déconnecté (partie finie) : on oublie sa place.
+local function finishAway(userId: number)
+	if not awayPlayers[userId] then
+		return
+	end
+	awayPlayers[userId] = nil
+	Reconnect.clear(userId)
+	if playerRoom[userId] then
+		playerRoom[userId] = nil
+	end
+	if not Players:GetPlayerByUserId(userId) then
+		ProfileStore.release(userId)
+	end
+end
+
 local function onGameEnd(room: Room, session: GameSession.Session)
 	if room.tutorial then
 		for _, p in session.state.players do
@@ -238,10 +252,24 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 	end
 	local winners = session.state.winners or {}
 	local season = Cosmetics.SEASON
+	local count = #session.state.players
 	for _, p in session.state.players do
-		if not p.isBot then
+		if session:isMember(p.id) then
 			local won = table.find(winners, p.id) ~= nil
-			ProfileStore.recordGame(p.id, won)
+			local st = session.stats[p.id]
+			ProfileStore.recordGame(p.id, {
+				won = won,
+				place = session:placeOf(p.id),
+				players = count,
+				total = p.total,
+				ranked = room.ranked,
+				rounds = if st then st.rounds else 0,
+				roundSum = if st then st.roundSum else 0,
+				bestRound = if st then st.bestRound else nil,
+				columns = if st then st.columns else 0,
+				finishes = if st then st.finishes else 0,
+				finishWins = if st then st.finishWins else 0,
+			})
 			-- XP du passe de saison
 			local xp = season.xpPerGame + (if won then season.xpWinBonus else 0) + (if room.ranked then season.xpRankedBonus else 0)
 			local before, after = ProfileStore.addSeasonXp(p.id, xp)
@@ -256,8 +284,19 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 		end
 	end
 
+	-- Les joueurs encore déconnectés : la partie est finie, on libère leur profil.
+	local finishedAway = {}
+	for _, p in session.state.players do
+		if session.away[p.id] then
+			table.insert(finishedAway, p.id)
+		end
+	end
+
 	if room.ranked then
 		applyRankedResults(room, session)
+		for _, userId in finishedAway do
+			finishAway(userId)
+		end
 		-- Une table classée se ferme après la partie : chacun repasse par la file.
 		deleteRoom(room)
 		broadcastLobby()
@@ -275,6 +314,9 @@ local function onGameEnd(room: Room, session: GameSession.Session)
 		end
 	end
 	room.seats = stillHere
+	for _, userId in finishedAway do
+		finishAway(userId)
+	end
 	if humanCount(room) == 0 then
 		deleteRoom(room)
 	else
@@ -328,18 +370,23 @@ local function createRoom(host: Player, maxPlayers: number, kind: string, privat
 	return room
 end
 
-local function leaveRoom(player: Player)
-	local roomId = playerRoom[player.UserId]
+-- Un joueur quitte sa table (bouton Quitter, ou délai de reconnexion dépassé).
+local function leaveRoomId(userId: number)
+	local roomId = playerRoom[userId]
 	if not roomId then
 		return
 	end
-	playerRoom[player.UserId] = nil
+	playerRoom[userId] = nil
+	if awayPlayers[userId] then
+		awayPlayers[userId] = nil
+		Reconnect.clear(userId)
+	end
 	local room = rooms[roomId]
 	if not room then
 		return
 	end
 	for i, seat in room.seats do
-		if seat.id == player.UserId then
+		if seat.id == userId then
 			if room.status == "playing" then
 				-- Un bot prend sa place dans la partie en cours.
 				seat.isBot = true
@@ -351,13 +398,13 @@ local function leaveRoom(player: Player)
 		end
 	end
 	if room.status == "playing" then
-		if room.ranked and not room.leavers[player.UserId] then
-			room.leavers[player.UserId] = true
-			ProfileStore.applyRanked(player.UserId, Ranks.LEAVE_POINTS, false)
-			notify(player, "Abandon en partie classée : " .. Ranks.LEAVE_POINTS .. " points.")
+		if room.ranked and not room.leavers[userId] then
+			room.leavers[userId] = true
+			ProfileStore.applyRanked(userId, Ranks.LEAVE_POINTS, false)
+			notifyId(userId, "Abandon en partie classée : " .. Ranks.LEAVE_POINTS .. " points.")
 		end
 		if room.session then
-			room.session:replaceWithBot(player.UserId)
+			room.session:replaceWithBot(userId)
 		end
 	end
 	if humanCount(room) == 0 then
@@ -366,6 +413,95 @@ local function leaveRoom(player: Player)
 		pickHost(room)
 	end
 	broadcastLobby()
+end
+
+local function leaveRoom(player: Player)
+	leaveRoomId(player.UserId)
+end
+
+-- Déconnexion en pleine partie : on garde la place un moment (Config.RECONNECT_TIME).
+-- Renvoie false si le joueur n'était pas dans une partie en cours.
+local function markAway(player: Player): boolean
+	local userId = player.UserId
+	local roomId = playerRoom[userId]
+	local room = roomId and rooms[roomId]
+	if not room or room.status ~= "playing" or room.tutorial or not room.session then
+		return false
+	end
+	local session = room.session :: GameSession.Session
+	if session.closed or session.ended or not session:isMember(userId) then
+		return false
+	end
+	awayToken += 1
+	local token = awayToken
+	awayPlayers[userId] = token
+	session:disconnect(userId)
+	ProfileStore.save(userId)
+	Reconnect.mark(userId)
+	task.delay(Config.RECONNECT_TIME, function()
+		if awayPlayers[userId] ~= token then
+			return
+		end
+		-- Trop tard : le bot garde la place (et l'abandon compte en classé).
+		local r = playerRoom[userId] and rooms[playerRoom[userId]]
+		if r and r.session then
+			(r.session :: GameSession.Session):dropAway(userId)
+		end
+		leaveRoomId(userId)
+		if not Players:GetPlayerByUserId(userId) then
+			ProfileStore.release(userId)
+		end
+	end)
+	return true
+end
+
+-- Retour d'un joueur déconnecté sur ce serveur : il reprend sa partie.
+local function tryReconnect(player: Player): boolean
+	local userId = player.UserId
+	if not awayPlayers[userId] then
+		return false
+	end
+	awayPlayers[userId] = nil
+	Reconnect.clear(userId)
+	local roomId = playerRoom[userId]
+	local room = roomId and rooms[roomId]
+	if not room or not room.session or room.status ~= "playing" then
+		playerRoom[userId] = nil
+		return false
+	end
+	if not (room.session :: GameSession.Session):reconnect(userId) then
+		playerRoom[userId] = nil
+		return false
+	end
+	notify(player, "Te revoilà ! Ta partie continue.")
+	broadcastLobby()
+	return true
+end
+
+-- Le joueur arrive sur un autre serveur alors que sa partie l'attend ailleurs : on l'y renvoie.
+local function sendBackToGame(player: Player): boolean
+	local data: any = player:GetJoinData().TeleportData
+	if type(data) == "table" and data.reconnect then
+		return false -- on vient déjà d'essayer
+	end
+	local job = Reconnect.lookup(player.UserId)
+	if not job or job == game.JobId or not player.Parent then
+		return false
+	end
+	notify(player, "Ta partie est toujours en cours : on t'y ramène...")
+	local ok, err = pcall(function()
+		local options = Instance.new("TeleportOptions")
+		options.ServerInstanceId = job
+		options:SetTeleportData({ reconnect = true })
+		TeleportService:TeleportAsync(game.PlaceId, { player }, options)
+	end)
+	if not ok then
+		warn("[Nuagio] Retour vers la partie impossible :", err)
+		notify(player, "Impossible de retrouver ta partie (serveur fermé).")
+		Reconnect.clear(player.UserId)
+		return false
+	end
+	return true
 end
 
 local function joinRoom(player: Player, room: Room): boolean
@@ -836,7 +972,13 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 		if player.Parent then
 			remotes.Profile:FireClient(player, ProfileStore.public(player.UserId), ProfileStore.isSaved())
 		end
+		if tryReconnect(player) then
+			return
+		end
 		broadcastLobby()
+		if sendBackToGame(player) then
+			return
+		end
 		handleJoinData(player)
 	end
 	Players.PlayerAdded:Connect(onPlayerAdded)
@@ -844,6 +986,11 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 		task.spawn(onPlayerAdded, player)
 	end
 	Players.PlayerRemoving:Connect(function(player)
+		if markAway(player) then
+			-- Profil gardé en mémoire : il sera libéré au retour ou à la fin du délai.
+			broadcastLobby()
+			return
+		end
 		leaveRoom(player)
 		ProfileStore.release(player.UserId)
 		broadcastLobby()
@@ -853,6 +1000,9 @@ function RoomManager.init(r: { [string]: RemoteEvent })
 	game:BindToClose(function()
 		for _, player in Players:GetPlayers() do
 			ProfileStore.save(player.UserId)
+		end
+		for userId in awayPlayers do
+			ProfileStore.save(userId)
 		end
 		task.wait(2)
 	end)

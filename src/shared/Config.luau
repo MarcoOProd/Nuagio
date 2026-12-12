@@ -63,6 +63,7 @@ Config.TURN_TIME = 30 -- secondes par tour avant que le serveur joue à ta place
 Config.REVEAL_TIME = 20 -- secondes pour retourner tes 2 premières cartes
 Config.BOT_THINK_TIME = 1.2 -- délai entre deux actions d'un bot
 Config.ROUND_END_DELAY = 8 -- secondes d'affichage du tableau des scores
+Config.RECONNECT_TIME = 120 -- secondes pour revenir dans sa partie après une déconnexion
 
 -- Sons : importe les fichiers du dossier assets/sounds dans Roblox (voir le README),
 -- puis colle chaque numéro ici sous la forme "rbxassetid://123456789".

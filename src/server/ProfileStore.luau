@@ -30,7 +30,22 @@ export type Profile = {
 	tutorialDone: boolean,
 	sfx: boolean, -- sons activés
 	music: boolean, -- musique activée
+	-- Statistiques détaillées
+	rounds: number, -- manches jouées
+	roundSum: number, -- somme des scores de manche (pour la moyenne)
+	bestRound: number, -- meilleur score de manche (NO_RECORD si aucun)
+	bestTotal: number, -- meilleur total final d'une partie (NO_RECORD si aucun)
+	columns: number, -- colonnes alignées
+	finishes: number, -- fois où le joueur a tout retourné en premier
+	finishWins: number, -- ... en ayant le plus petit score
+	streak: number, -- victoires d'affilée en cours
+	bestStreak: number,
+	history: { any }, -- 10 dernières parties
 }
+
+local NO_RECORD = 9999
+ProfileStore.NO_RECORD = NO_RECORD
+local HISTORY_SIZE = 10
 
 local STORE_NAME = "NuagioProfiles_v1"
 local BOARD_NAME = "NuagioRanked_v1"
@@ -62,6 +77,16 @@ local function default(): Profile
 		tutorialDone = false,
 		sfx = true,
 		music = true,
+		rounds = 0,
+		roundSum = 0,
+		bestRound = NO_RECORD,
+		bestTotal = NO_RECORD,
+		columns = 0,
+		finishes = 0,
+		finishWins = 0,
+		streak = 0,
+		bestStreak = 0,
+		history = {},
 	}
 end
 
@@ -109,6 +134,11 @@ function ProfileStore.isSaved(): boolean
 end
 
 function ProfileStore.load(player: Player): Profile
+	-- Profil gardé en mémoire pendant une déconnexion : on le reprend tel quel.
+	local kept = profiles[player.UserId]
+	if kept then
+		return kept
+	end
 	local profile = default()
 	if available and store then
 		local s = store :: DataStore
@@ -264,14 +294,53 @@ function ProfileStore.applyRanked(userId: number, delta: number, won: boolean): 
 	return delta, before.name, after.name, newBack
 end
 
-function ProfileStore.recordGame(userId: number, won: boolean)
+export type GameResult = {
+	won: boolean,
+	place: number,
+	players: number,
+	total: number,
+	ranked: boolean,
+	rounds: number,
+	roundSum: number,
+	bestRound: number?,
+	columns: number,
+	finishes: number,
+	finishWins: number,
+}
+
+-- Fin d'une partie : victoires, séries, statistiques détaillées et historique.
+function ProfileStore.recordGame(userId: number, result: GameResult)
 	local profile = profiles[userId]
 	if not profile then
 		return
 	end
 	profile.games += 1
-	if won then
+	if result.won then
 		profile.wins += 1
+		profile.streak += 1
+		profile.bestStreak = math.max(profile.bestStreak, profile.streak)
+	else
+		profile.streak = 0
+	end
+	profile.rounds += result.rounds
+	profile.roundSum += result.roundSum
+	if result.bestRound then
+		profile.bestRound = math.min(profile.bestRound, result.bestRound :: number)
+	end
+	profile.bestTotal = math.min(profile.bestTotal, result.total)
+	profile.columns += result.columns
+	profile.finishes += result.finishes
+	profile.finishWins += result.finishWins
+	table.insert(profile.history, 1, {
+		t = os.time(),
+		won = result.won,
+		place = result.place,
+		players = result.players,
+		total = result.total,
+		ranked = result.ranked,
+	})
+	while #profile.history > HISTORY_SIZE do
+		table.remove(profile.history)
 	end
 	ProfileStore.save(userId)
 	changed(userId)

@@ -18,6 +18,16 @@ GameSession.__index = GameSession
 
 export type Seat = { id: number, name: string, isBot: boolean }
 
+-- Statistiques d'un joueur pendant une partie (ajoutées à son profil à la fin).
+export type GameStats = {
+	rounds: number,
+	roundSum: number,
+	bestRound: number?,
+	columns: number,
+	finishes: number,
+	finishWins: number,
+}
+
 export type Session = typeof(setmetatable(
 	{} :: {
 		state: Rules.State,
@@ -29,6 +39,10 @@ export type Session = typeof(setmetatable(
 		closed: boolean,
 		ended: boolean,
 		tutorial: boolean,
+		timerSerial: number,
+		paused: boolean,
+		away: { [number]: boolean },
+		stats: { [number]: GameStats },
 		onEnd: (Session) -> (),
 	},
 	GameSession
@@ -71,8 +85,15 @@ function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) 
 		closed = false,
 		ended = false,
 		tutorial = tutorial,
+		timerSerial = 0,
+		paused = false,
+		away = {},
+		stats = {},
 		onEnd = onEnd,
 	}, GameSession)
+	for _, p in state.players do
+		self.stats[p.id] = { rounds = 0, roundSum = 0, bestRound = nil, columns = 0, finishes = 0, finishWins = 0 }
+	end
 	self:afterChange()
 	return self
 end
@@ -87,6 +108,37 @@ function GameSession.humanIds(self: Session): { number }
 	return ids
 end
 
+-- Joueurs humains de la table, y compris ceux momentanément déconnectés.
+function GameSession.isMember(self: Session, userId: number): boolean
+	local p = Rules.findPlayer(self.state, userId)
+	return p ~= nil and (not p.isBot or self.away[userId] == true)
+end
+
+function GameSession.memberIds(self: Session): { number }
+	local ids = {}
+	for _, p in self.state.players do
+		if self:isMember(p.id) then
+			table.insert(ids, p.id)
+		end
+	end
+	return ids
+end
+
+-- Classement final d'un joueur (1 = meilleur).
+function GameSession.placeOf(self: Session, userId: number): number
+	local me = Rules.findPlayer(self.state, userId)
+	if not me then
+		return 0
+	end
+	local place = 1
+	for _, other in self.state.players do
+		if other.total < me.total then
+			place += 1
+		end
+	end
+	return place
+end
+
 -- Vue filtrée + infos d'affichage (dos de cartes équipés, rangs).
 function GameSession.makeView(self: Session): any
 	local view = Rules.view(self.state) :: any
@@ -98,6 +150,7 @@ function GameSession.makeView(self: Session): any
 		p.theme = if profile then profile.theme else nil
 		p.effect = if profile then profile.effect else nil
 		p.rank = if profile then Ranks.tierFor(profile.points).name else nil
+		p.away = self.away[p.id] == true
 	end
 	return view
 end
@@ -116,6 +169,31 @@ function GameSession.sendTo(self: Session, player: Player)
 	self.remote:FireClient(player, self:makeView(), {})
 end
 
+-- Met à jour les statistiques de la partie à partir des événements des règles.
+function GameSession.collectStats(self: Session, events: { Rules.Event })
+	for _, e in events do
+		local st = if e.player then self.stats[e.player] else nil
+		if e.kind == "columnCleared" and st then
+			st.columns += 1
+		elseif e.kind == "finisherResult" and st then
+			st.finishes += 1
+			if e.success then
+				st.finishWins += 1
+			end
+		elseif e.kind == "roundEnd" or e.kind == "gameEnd" then
+			for _, p in self.state.players do
+				local ps = self.stats[p.id]
+				local score = p.roundScore
+				if ps and score then
+					ps.rounds += 1
+					ps.roundSum += score
+					ps.bestRound = if ps.bestRound == nil then score else math.min(ps.bestRound :: number, score)
+				end
+			end
+		end
+	end
+end
+
 function GameSession.afterChange(self: Session)
 	if self.closed then
 		return
@@ -128,9 +206,14 @@ function GameSession.afterChange(self: Session)
 			self.turnCount += 1
 		end
 	end
-	self:scheduleTimer()
+	self:collectStats(events)
+	if not self.paused then
+		self:scheduleTimer()
+	end
 	self:broadcast(events)
-	self:scheduleBots()
+	if not self.paused then
+		self:scheduleBots()
+	end
 	if s.phase == "gameEnd" and not self.ended then
 		self.ended = true
 		self.onEnd(self)
@@ -159,8 +242,10 @@ function GameSession.scheduleTimer(self: Session)
 		return
 	end
 	self.deadline = now() + duration
+	self.timerSerial += 1
+	local serial = self.timerSerial
 	task.delay(duration, function()
-		if self.closed or self.timerKey ~= key then
+		if self.closed or self.paused or self.timerSerial ~= serial then
 			return
 		end
 		self:onTimeout()
@@ -208,6 +293,9 @@ function GameSession.onTimeout(self: Session)
 end
 
 function GameSession.scheduleBots(self: Session)
+	if self.paused then
+		return
+	end
 	self.botToken += 1
 	local token = self.botToken
 	local s = self.state
@@ -273,16 +361,74 @@ function GameSession.handleAction(self: Session, player: Player, action: any): (
 	return ok, err
 end
 
--- Un joueur quitte : un bot reprend sa place pour que la partie continue.
-function GameSession.replaceWithBot(self: Session, userId: number)
+local function connectedHumans(self: Session): number
+	return #self:humanIds()
+end
+
+-- Déconnexion (fermeture du jeu, perte de réseau) : un bot joue à sa place en
+-- attendant son retour. S'il n'y a plus aucun humain connecté, la partie se met en pause.
+function GameSession.disconnect(self: Session, userId: number)
 	local p = Rules.findPlayer(self.state, userId)
-	if not p or p.isBot then
+	if not p or p.isBot or self.closed then
 		return
 	end
 	p.isBot = true
 	p.connected = false
+	self.away[userId] = true
+	if connectedHumans(self) == 0 then
+		self.paused = true
+		self.timerSerial += 1
+		self.botToken += 1
+		self.timerKey = nil
+		self.deadline = nil
+		return
+	end
+	self:afterChange()
+end
+
+-- Retour d'un joueur déconnecté : il reprend sa place. Renvoie true si c'est fait.
+function GameSession.reconnect(self: Session, userId: number): boolean
+	local p = Rules.findPlayer(self.state, userId)
+	if not p or not self.away[userId] or self.closed then
+		return false
+	end
+	self.away[userId] = nil
+	p.isBot = false
+	p.connected = true
+	if self.paused then
+		self.paused = false
+		self.timerKey = nil
+	end
+	self:afterChange()
+	return true
+end
+
+-- Délai de reconnexion dépassé : le bot garde définitivement la place.
+function GameSession.dropAway(self: Session, userId: number)
+	local p = Rules.findPlayer(self.state, userId)
+	if not p or not self.away[userId] then
+		return
+	end
+	self.away[userId] = nil
 	p.name ..= " (bot)"
-	if #self:humanIds() == 0 then
+	if connectedHumans(self) == 0 then
+		self:close()
+		return
+	end
+	self:afterChange()
+end
+
+-- Un joueur quitte : un bot reprend sa place pour que la partie continue.
+function GameSession.replaceWithBot(self: Session, userId: number)
+	local p = Rules.findPlayer(self.state, userId)
+	if not p or (p.isBot and not self.away[userId]) then
+		return
+	end
+	self.away[userId] = nil
+	p.isBot = true
+	p.connected = false
+	p.name ..= " (bot)"
+	if connectedHumans(self) == 0 then
 		self:close()
 		return
 	end
