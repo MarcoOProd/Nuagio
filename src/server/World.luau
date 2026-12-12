@@ -142,8 +142,6 @@ function World.build()
 		atmosphere.Parent = Lighting
 	end
 
-	-- Filet de sécurité : on réapparaît si on tombe de l'île.
-	workspace.FallenPartsDestroyHeight = -150
 end
 
 return World
