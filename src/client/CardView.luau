@@ -5,6 +5,7 @@ local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
 local Cosmetics = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Cosmetics"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
+local BackAnim = require(script.Parent:WaitForChild("BackAnim"))
 
 local CardView = {}
 
@@ -31,9 +32,11 @@ local function cloudBack(card: GuiObject, backId: string?)
 	local style = Cosmetics.back(backId)
 	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
 	Ui.gradient(style.top, style.bottom, 90).Parent = card
-	-- Un petit nuage fait de trois bulles.
+	BackAnim.attach(card, style.anim, style.image)
+	-- Un petit nuage fait de trois bulles (toujours au-dessus de l'animation).
 	local holder = Ui.new("Frame", {
 		BackgroundTransparency = 1,
+		ZIndex = 10,
 		Size = UDim2.fromScale(0.8, 0.4),
 		Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
@@ -51,6 +54,7 @@ local function cloudBack(card: GuiObject, backId: string?)
 			Position = UDim2.fromScale(b[1], b[2]),
 			Size = UDim2.fromScale(b[3], b[4]),
 			BorderSizePixel = 0,
+			ZIndex = 10,
 			Parent = holder,
 		}, { Ui.round() })
 	end

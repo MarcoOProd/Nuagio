@@ -18,6 +18,8 @@ export type Back = {
 	top: Color3,
 	bottom: Color3,
 	cloud: Color3,
+	anim: string?, -- animation du dos (boutique et saison)
+	image: string?, -- image de fond facultative, ex. "rbxassetid://123456"
 }
 
 -- Dos de cartes (récompenses cosmétiques) : un par rang.

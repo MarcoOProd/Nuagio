@@ -434,7 +434,7 @@ local function renderCollection(area: Frame)
 			Parent = cell,
 		}, nil, { back = back.id })
 		if not isUnlocked then
-			Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, Parent = card }, { Ui.corner(8) })
+			Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, ZIndex = 20, Parent = card }, { Ui.corner(8) })
 		end
 		Ui.label(back.name, { Size = UDim2.new(0.5, 0, 0, 26), Position = UDim2.new(0.48, 0, 0.12, 0), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, Parent = cell })
 		Ui.label("Rang " .. tier.name, {
@@ -477,6 +477,7 @@ local function itemPreview(parent: Instance, id: string, props: { [string]: any 
 	local category = Cosmetics.categoryOf(id)
 	if category == "back" then
 		local card = CardView.create({ up = false, gone = false }, props, nil, { back = id })
+		card.Parent = parent
 		return card
 	end
 	local frame = Ui.new("TextButton", { Text = "", AutoButtonColor = false, BorderSizePixel = 0, BackgroundColor3 = Color3.new(1, 1, 1) }, { Ui.corner(10) })

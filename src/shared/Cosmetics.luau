@@ -23,17 +23,19 @@ export type ShopItem = { id: string, category: string, price: number, productId:
 export type SeasonLevel = { level: number, free: string?, premium: string? }
 
 -- Dos de cartes en plus des dos de rang (boutique et saison) -----------------------
+-- anim : animation du dos. image : image de fond facultative (voir le README),
+-- par ex. image = "rbxassetid://1234567890". Laisse "" pour le dessin automatique.
 
 Cosmetics.EXTRA_BACKS = {
-	{ id = "galaxie", name = "Galaxie", top = Color3.fromRGB(20, 15, 60), bottom = Color3.fromRGB(110, 60, 190), cloud = Color3.fromRGB(255, 240, 160) },
-	{ id = "arcenciel", name = "Arc-en-ciel", top = Color3.fromRGB(255, 120, 150), bottom = Color3.fromRGB(120, 210, 255), cloud = Color3.fromRGB(255, 255, 255) },
-	{ id = "lave", name = "Lave", top = Color3.fromRGB(60, 15, 10), bottom = Color3.fromRGB(255, 110, 30), cloud = Color3.fromRGB(255, 220, 120) },
-	{ id = "sakura", name = "Sakura", top = Color3.fromRGB(255, 170, 200), bottom = Color3.fromRGB(255, 235, 240), cloud = Color3.fromRGB(255, 120, 170) },
+	{ id = "galaxie", name = "Galaxie", top = Color3.fromRGB(10, 8, 40), bottom = Color3.fromRGB(45, 25, 110), cloud = Color3.fromRGB(255, 236, 170), anim = "galaxy", image = "" },
+	{ id = "arcenciel", name = "Arc-en-ciel", top = Color3.fromRGB(255, 120, 150), bottom = Color3.fromRGB(120, 210, 255), cloud = Color3.fromRGB(255, 255, 255), anim = "rainbow", image = "" },
+	{ id = "lave", name = "Lave", top = Color3.fromRGB(60, 15, 10), bottom = Color3.fromRGB(255, 110, 30), cloud = Color3.fromRGB(255, 220, 120), anim = "lava", image = "" },
+	{ id = "sakura", name = "Sakura", top = Color3.fromRGB(255, 170, 200), bottom = Color3.fromRGB(255, 235, 240), cloud = Color3.fromRGB(255, 120, 170), anim = "sakura", image = "" },
 	-- Saison 1
-	{ id = "s1_flocon", name = "Flocon", top = Color3.fromRGB(150, 200, 240), bottom = Color3.fromRGB(235, 248, 255), cloud = Color3.fromRGB(120, 170, 220) },
-	{ id = "s1_aurore", name = "Aurore d'hiver", top = Color3.fromRGB(20, 40, 80), bottom = Color3.fromRGB(90, 220, 200), cloud = Color3.fromRGB(230, 200, 255) },
-	{ id = "s1_blizzard", name = "Blizzard", top = Color3.fromRGB(70, 90, 120), bottom = Color3.fromRGB(220, 230, 245), cloud = Color3.fromRGB(255, 255, 255) },
-	{ id = "s1_cristal", name = "Cœur de glace", top = Color3.fromRGB(30, 80, 160), bottom = Color3.fromRGB(180, 240, 255), cloud = Color3.fromRGB(255, 255, 255) },
+	{ id = "s1_flocon", name = "Flocon", top = Color3.fromRGB(150, 200, 240), bottom = Color3.fromRGB(235, 248, 255), cloud = Color3.fromRGB(120, 170, 220), anim = "snow" },
+	{ id = "s1_aurore", name = "Aurore d'hiver", top = Color3.fromRGB(20, 40, 80), bottom = Color3.fromRGB(90, 220, 200), cloud = Color3.fromRGB(230, 200, 255), anim = "aurora" },
+	{ id = "s1_blizzard", name = "Blizzard", top = Color3.fromRGB(70, 90, 120), bottom = Color3.fromRGB(220, 230, 245), cloud = Color3.fromRGB(255, 255, 255), anim = "blizzard" },
+	{ id = "s1_cristal", name = "Cœur de glace", top = Color3.fromRGB(30, 80, 160), bottom = Color3.fromRGB(180, 240, 255), cloud = Color3.fromRGB(255, 255, 255), anim = "crystal" },
 } :: { Ranks.Back }
 
 -- Thèmes de grille (fond du panneau de chaque joueur) ------------------------------

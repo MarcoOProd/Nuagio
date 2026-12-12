@@ -80,6 +80,17 @@ Les objets et leurs prix sont dans `src/shared/Cosmetics.luau`. Tant qu'un objet
 
 **Tester les objets payants gratuitement :** ton compte (créateur du jeu) a automatiquement tous les objets de la boutique et toute la piste premium, sans payer. Dans Roblox Studio, c'est pareil pour tout le monde. Pour donner cet accès à un autre testeur, ajoute son **UserId** dans `TESTER_USER_IDS` (`src/shared/Config.luau`), par exemple `{ 12345678 }`. Le UserId est le numéro dans l'adresse de son profil Roblox : `roblox.com/users/12345678/profile`. Pour le retirer, efface le numéro. Pour voir la boutique comme un vrai joueur, mets `ADMINS_UNLOCK_ALL = false`.
 
+**Dos de cartes animés :** les dos de la boutique et de la saison bougent : galaxie qui tourne avec des étoiles qui scintillent, arc-en-ciel qui défile, bulles de lave, pétales, neige, aurore et reflets de glace. Tout est dessiné par le jeu, sans image.
+
+**Mettre ta propre image sur un dos (facultatif) :** une vraie illustration, par exemple une galaxie peinte, rend encore mieux. L'animation (étoiles, reflets) se joue par-dessus.
+
+1. Prépare une image verticale (environ 512 x 712 pixels, en PNG ou JPG).
+2. Dans Studio : menu **Affichage** > **Gestionnaire de ressources** (Asset Manager) > bouton **Importer** (Bulk Import), puis choisis ton image. Roblox la vérifie, ce qui prend quelques minutes.
+3. Clic droit sur l'image importée > **Copier l'ID de la ressource** (Copy Asset ID).
+4. Dans `src/shared/Cosmetics.luau`, sur la ligne du dos (par ex. `galaxie`), remplace `image = ""` par `image = "rbxassetid://TON_NUMERO"`.
+
+N'utilise que des images que tu as créées ou que tu as le droit d'utiliser.
+
 **Passe de saison premium :**
 
 1. **Monétisation** > **Passes** > **Créer un passe**, nomme-le « Passe de saison » et ajoute une image.

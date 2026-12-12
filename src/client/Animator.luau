@@ -134,22 +134,67 @@ local function fly(fromBox: Box, toBox: Box, data: any, back: string?, flipTo: a
 	end
 end
 
+-- Anneau lumineux qui s'agrandit (rend les effets bien visibles).
+local function ring(c: UDim2, size: number, color: Color3, duration: number)
+	local r = Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = c,
+		Size = UDim2.fromOffset(size * 0.3, size * 0.3),
+		BackgroundTransparency = 1,
+		Parent = layer,
+	}, { Ui.round(), Ui.stroke(color, 6, 0) } :: { any })
+	local stroke = r:FindFirstChildOfClass("UIStroke") :: UIStroke
+	TweenService:Create(r, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		Size = UDim2.fromOffset(size * 2.6, size * 2.6),
+	}):Play()
+	local fade = TweenService:Create(stroke, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Transparency = 1, Thickness = 1 })
+	fade:Play()
+	fade.Completed:Connect(function()
+		r:Destroy()
+	end)
+end
+
+-- Éclair blanc bref sur la zone (comme un flash d'appareil photo).
+local function flashBox(b: Box, color: Color3)
+	local f = Ui.new("Frame", {
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Position = center(b),
+		Size = UDim2.fromOffset(b.size.X * 1.3, b.size.Y * 1.3),
+		BackgroundColor3 = color,
+		BackgroundTransparency = 0.2,
+		BorderSizePixel = 0,
+		Parent = layer,
+	}, { Ui.corner(12) })
+	local tween = TweenService:Create(f, TweenInfo.new(0.45, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromOffset(b.size.X * 1.8, b.size.Y * 1.8),
+	})
+	tween:Play()
+	tween.Completed:Connect(function()
+		f:Destroy()
+	end)
+end
+
 -- Particules d'effet (selon l'effet équipé par le joueur).
 local function particles(b: Box, effectId: string?, count: number, scale: number)
 	local effect = Cosmetics.effect(effectId)
 	local c = center(b)
+	local cardSize = math.max(b.size.X, 40)
+	ring(c, cardSize * scale, effect.colors[1], 0.7)
 	for i = 1, count do
 		local color = effect.colors[((i - 1) % #effect.colors) + 1]
-		local size = math.max(4, b.size.X * 0.14 * scale)
+		local size = math.max(9, cardSize * 0.28 * scale * (0.7 + math.random() * 0.6))
 		local shard = Ui.new("Frame", {
 			AnchorPoint = Vector2.new(0.5, 0.5),
 			Position = c,
-			Size = UDim2.fromOffset(size, if effect.shape == "bar" then size * 2.5 else size),
-			Rotation = if effect.shape == "diamond" or effect.shape == "star" then 45 else 0,
+			Size = UDim2.fromOffset(if effect.shape == "bar" then size * 0.45 else size, if effect.shape == "bar" then size * 1.8 else size),
+			Rotation = if effect.shape == "diamond" or effect.shape == "star" then 45 else math.random(0, 90),
 			BackgroundColor3 = color,
 			BorderSizePixel = 0,
 			Parent = layer,
 		})
+		-- Halo clair autour de chaque particule.
+		Ui.stroke(Color3.new(1, 1, 1), 2, 0.4).Parent = shard
 		if effect.shape == "circle" then
 			Ui.round().Parent = shard
 		elseif effect.shape == "star" then
@@ -165,27 +210,30 @@ local function particles(b: Box, effectId: string?, count: number, scale: number
 				Parent = shard,
 			})
 		end
-		local angle = (i / count) * math.pi * 2 + math.random() * 0.4
-		local distance = b.size.X * (0.9 + math.random() * 0.6) * scale
+		local angle = (i / count) * math.pi * 2 + math.random() * 0.5
+		local distance = cardSize * (1.4 + math.random() * 1.4) * scale
 		local offset: UDim2
 		if effect.motion == "fall" then
-			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.6, distance * (0.8 + math.random()))
+			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.8, distance * (0.9 + math.random()))
 		elseif effect.motion == "rise" then
-			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.6, -distance * (0.8 + math.random()))
+			offset = UDim2.fromOffset(math.cos(angle) * distance * 0.8, -distance * (0.9 + math.random()))
 		else
 			offset = UDim2.fromOffset(math.cos(angle) * distance, math.sin(angle) * distance)
 		end
-		local duration = if effect.motion == "burst" then 0.55 else 0.9
-		local tween = TweenService:Create(shard, TweenInfo.new(duration, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), {
+		local duration = (if effect.motion == "burst" then 1.0 else 1.6) * (0.85 + math.random() * 0.3)
+		-- D'abord une petite explosion vers l'extérieur, puis la particule s'éteint doucement.
+		local tween = TweenService:Create(shard, TweenInfo.new(duration, Enum.EasingStyle.Quart, Enum.EasingDirection.Out), {
 			Position = c + offset,
-			BackgroundTransparency = 1,
-			Rotation = shard.Rotation + 180,
-			Size = UDim2.fromOffset(size * 0.4, size * 0.4),
+			Rotation = shard.Rotation + 270,
 		})
 		tween:Play()
+		local fadeInfo = TweenInfo.new(duration * 0.5, Enum.EasingStyle.Quad, Enum.EasingDirection.In, 0, false, duration * 0.5)
+		TweenService:Create(shard, fadeInfo, { BackgroundTransparency = 1, Size = UDim2.fromOffset(size * 0.3, size * 0.3) }):Play()
 		for _, child in shard:GetChildren() do
 			if child:IsA("Frame") then
-				TweenService:Create(child, TweenInfo.new(duration), { BackgroundTransparency = 1 }):Play()
+				TweenService:Create(child, fadeInfo, { BackgroundTransparency = 1 }):Play()
+			elseif child:IsA("UIStroke") then
+				TweenService:Create(child, fadeInfo, { Transparency = 1 }):Play()
 			end
 		end
 		tween.Completed:Connect(function()
@@ -201,7 +249,7 @@ local function flip(target: GuiObject, face: any, back: string?, myToken: number
 		return
 	end
 	if Cosmetics.effect(effectId).onFlip then
-		task.delay(FLIP_HALF.Time, particles, b :: Box, effectId, 6, 0.7)
+		task.delay(FLIP_HALF.Time, particles, b :: Box, effectId, 12, 0.9)
 	end
 	target.Visible = false
 	local g = ghost({ up = false, gone = false }, b :: Box, back)
@@ -228,7 +276,8 @@ end
 function Animator.preview(target: GuiObject, effectId: string)
 	local b = box(target)
 	if b then
-		particles(b :: Box, effectId, 12, 1)
+		flashBox(b :: Box, Cosmetics.effect(effectId).colors[1])
+		particles(b :: Box, effectId, 20, 1)
 	end
 end
 
@@ -239,7 +288,8 @@ local function columnBurst(boxes: { Box }, cards: { number }, effectId: string?,
 			Size = UDim2.fromOffset(b.size.X * 0.2, b.size.Y * 0.2),
 			Rotation = 180,
 		}):Play()
-		particles(b, effectId, 10, 1.2)
+		flashBox(b, Cosmetics.effect(effectId).colors[1])
+		particles(b, effectId, 18, 1.2)
 		task.delay(0.5, function()
 			g:Destroy()
 		end)
