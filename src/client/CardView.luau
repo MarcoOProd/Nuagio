@@ -1,0 +1,155 @@
+--!strict
+-- Nuagio : dessin d'une carte « cristal » (uniquement des éléments d'interface Roblox).
+
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Ui = require(script.Parent:WaitForChild("Ui"))
+
+local CardView = {}
+
+export type CardData = { up: boolean, gone: boolean, card: number? }
+
+-- Couleur d'un cristal selon sa valeur : givre (négatif) -> ciel -> soleil -> orage.
+function CardView.colorFor(value: number): (Color3, Color3)
+	if value < 0 then
+		return Color3.fromRGB(80, 70, 200), Color3.fromRGB(150, 130, 255)
+	elseif value == 0 then
+		return Color3.fromRGB(70, 170, 220), Color3.fromRGB(170, 235, 255)
+	elseif value <= 3 then
+		return Color3.fromRGB(40, 160, 120), Color3.fromRGB(140, 235, 180)
+	elseif value <= 6 then
+		return Color3.fromRGB(220, 160, 30), Color3.fromRGB(255, 225, 120)
+	elseif value <= 8 then
+		return Color3.fromRGB(225, 100, 40), Color3.fromRGB(255, 170, 110)
+	else
+		return Color3.fromRGB(190, 40, 90), Color3.fromRGB(255, 110, 150)
+	end
+end
+
+local function cloudBack(card: GuiObject)
+	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	Ui.gradient(Color3.fromRGB(95, 140, 225), Color3.fromRGB(165, 210, 255), 90).Parent = card
+	-- Un petit nuage fait de trois bulles.
+	local holder = Ui.new("Frame", {
+		BackgroundTransparency = 1,
+		Size = UDim2.fromScale(0.8, 0.4),
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Parent = card,
+	})
+	local bubbles = {
+		{ 0.05, 0.35, 0.4, 0.6 },
+		{ 0.28, 0.0, 0.5, 0.9 },
+		{ 0.55, 0.3, 0.4, 0.65 },
+	}
+	for _, b in bubbles do
+		Ui.new("Frame", {
+			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundTransparency = 0.05,
+			Position = UDim2.fromScale(b[1], b[2]),
+			Size = UDim2.fromScale(b[3], b[4]),
+			BorderSizePixel = 0,
+			Parent = holder,
+		}, { Ui.round() })
+	end
+end
+
+local function crystalFace(card: GuiObject, value: number)
+	if value == Config.PRISM then
+		card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+		Ui.new("UIGradient", {
+			Color = ColorSequence.new({
+				ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 120, 160)),
+				ColorSequenceKeypoint.new(0.25, Color3.fromRGB(255, 220, 120)),
+				ColorSequenceKeypoint.new(0.5, Color3.fromRGB(130, 240, 170)),
+				ColorSequenceKeypoint.new(0.75, Color3.fromRGB(120, 190, 255)),
+				ColorSequenceKeypoint.new(1, Color3.fromRGB(200, 140, 255)),
+			}),
+			Rotation = 45,
+			Parent = card,
+		})
+		Ui.label("0", {
+			Size = UDim2.fromScale(0.9, 0.5),
+			Position = UDim2.fromScale(0.05, 0.12),
+			TextColor3 = Color3.fromRGB(60, 40, 110),
+			MaxText = 60,
+			Parent = card,
+		})
+		Ui.label("PRISME", {
+			Size = UDim2.fromScale(0.9, 0.2),
+			Position = UDim2.fromScale(0.05, 0.68),
+			TextColor3 = Color3.fromRGB(60, 40, 110),
+			MaxText = 18,
+			Parent = card,
+		})
+		return
+	end
+
+	local dark, light = CardView.colorFor(value)
+	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
+	Ui.gradient(light, dark, 90).Parent = card
+	-- Losange de cristal en fond.
+	Ui.new("Frame", {
+		BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+		BackgroundTransparency = 0.75,
+		Size = UDim2.fromScale(0.55, 0.55),
+		SizeConstraint = Enum.SizeConstraint.RelativeXX,
+		Position = UDim2.fromScale(0.5, 0.5),
+		AnchorPoint = Vector2.new(0.5, 0.5),
+		Rotation = 45,
+		BorderSizePixel = 0,
+		Parent = card,
+	}, { Ui.corner(4) })
+	Ui.label(tostring(value), {
+		Size = UDim2.fromScale(0.9, 0.6),
+		Position = UDim2.fromScale(0.05, 0.2),
+		TextColor3 = Color3.fromRGB(255, 255, 255),
+		TextStrokeTransparency = 0.4,
+		MaxText = 64,
+		Parent = card,
+	})
+end
+
+-- Crée une carte. `onClick` est appelé quand on clique dessus.
+function CardView.create(data: CardData?, props: { [string]: any }?, onClick: (() -> ())?): TextButton
+	local card = Ui.new("TextButton", {
+		Text = "",
+		AutoButtonColor = false,
+		BorderSizePixel = 0,
+		Size = UDim2.fromOffset(60, 84),
+	}, { Ui.corner(8) })
+	if props then
+		for k, v in props do
+			(card :: any)[k] = v
+		end
+	end
+	Ui.new("UIAspectRatioConstraint", { AspectRatio = 0.72, Parent = card })
+
+	if data == nil or data.gone then
+		card.BackgroundTransparency = 1
+		Ui.stroke(Color3.fromRGB(255, 255, 255), 1, 0.75).Parent = card
+	elseif data.up and data.card ~= nil then
+		crystalFace(card, data.card :: number)
+		Ui.stroke(Color3.fromRGB(255, 255, 255), 2, 0.3).Parent = card
+	else
+		cloudBack(card)
+		Ui.stroke(Color3.fromRGB(255, 255, 255), 2, 0.3).Parent = card
+	end
+
+	if onClick then
+		card.Activated:Connect(onClick)
+	end
+	return card
+end
+
+-- Ajoute un contour doré pour montrer qu'une carte est cliquable.
+function CardView.highlight(card: GuiObject, color: Color3?)
+	local stroke = card:FindFirstChildOfClass("UIStroke")
+	if stroke then
+		stroke.Color = color or Ui.Colors.Accent
+		stroke.Thickness = 3
+		stroke.Transparency = 0
+	end
+end
+
+return CardView

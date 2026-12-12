@@ -1,1 +1,97 @@
 # Nuagio
+
+Jeu de cartes multijoueur en ligne pour Roblox, de 2 à 8 joueurs.
+Sur des îles flottantes, chaque joueur récolte des cristaux cachés sous les nuages. Le but est de finir avec **le moins de points possible**.
+
+Tout le visuel (cartes, îles, nuages, cristaux) est construit avec des éléments Roblox de base. Il n'y a aucune image externe.
+
+---
+
+## 1. Ce qu'il te faut (une seule fois)
+
+1. **Un compte Roblox** et **Roblox Studio** : https://create.roblox.com/ (bouton « Start Creating »).
+2. **Visual Studio Code** (l'éditeur de code) : https://code.visualstudio.com/
+3. **GitHub Desktop** (pour récupérer le code sans ligne de commande) : https://desktop.github.com/
+
+## 2. Récupérer le code sur ton ordinateur
+
+1. Ouvre GitHub Desktop et connecte-toi avec ton compte GitHub.
+2. Menu **File > Clone repository**, choisis `MarcoOProd/Nuagio`, puis **Clone**.
+3. Quand une nouvelle version est publiée sur GitHub, clique simplement sur **Fetch origin** puis **Pull origin**.
+
+## 3. Installer Rojo (le pont entre les fichiers et Roblox Studio)
+
+1. Ouvre VS Code, puis **File > Open Folder** et choisis le dossier `Nuagio` cloné à l'étape 2.
+2. Va dans l'onglet **Extensions** (icône des 4 carrés à gauche), cherche **Rojo** (éditeur : *evaera*) et clique sur **Install**.
+3. Appuie sur `Ctrl+Shift+P` (ou `Cmd+Shift+P` sur Mac), tape **Rojo: Open menu** et valide.
+4. Dans le menu Rojo, clique sur **Install Roblox Studio plugin** (à faire une seule fois).
+5. Toujours dans ce menu, clique sur **default.project.json** pour démarrer la synchronisation. Un message indique que Rojo écoute sur le port `34872`.
+
+## 4. Synchroniser dans Roblox Studio
+
+1. Ouvre Roblox Studio et crée un nouveau jeu avec le modèle **Baseplate**.
+2. Onglet **Plugins** > **Rojo** > bouton **Connect**.
+3. Les scripts apparaissent dans `ServerScriptService > Server`, `ReplicatedStorage > Shared` et `StarterPlayer > StarterPlayerScripts > Client`.
+4. Garde VS Code ouvert avec Rojo démarré : chaque modification des fichiers est envoyée automatiquement dans Studio.
+
+> Attention : modifie le code dans VS Code, pas dans Studio. Rojo écrase les scripts de Studio avec ceux des fichiers.
+
+## 5. Tester
+
+- **Seul avec des bots** : bouton **Play** (F5). Clique sur « Partie rapide » : après 10 secondes, les places vides sont prises par des bots.
+- **À plusieurs** : onglet **Test** > section *Clients and Servers*, choisis **2 Players** (ou plus) puis **Start**. Une fenêtre s'ouvre par joueur. L'un crée une table, l'autre clique sur « Rejoindre ».
+
+## 6. Publier le jeu
+
+1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
+2. Sur https://create.roblox.com/ > ton jeu > **Configure** : ajoute une icône et des miniatures, puis passe le jeu en **Public** quand tu es prêt.
+3. Après chaque mise à jour du code : resynchronise avec Rojo, puis **File > Publish to Roblox** à nouveau.
+
+---
+
+## Règles de Nuagio
+
+- Chaque joueur a **12 cristaux cachés** posés en grille (4 colonnes × 3 lignes) et en retourne **2** au début de la manche. Celui dont les deux cartes valent le plus commence.
+- Les cristaux valent de **-3 à 10** points.
+- À ton tour, tu **pioches** une carte ou tu prends celle du dessus de la **défausse**, puis :
+  - tu **remplaces** l'une de tes cartes (cachée ou visible) et l'ancienne part à la défausse,
+  - ou, seulement si la carte vient de la pioche, tu la **défausses** et tu **retournes** une de tes cartes cachées.
+- **Colonne alignée** : quand les 3 cartes d'une colonne sont visibles et identiques, la colonne disparaît (0 point).
+- Quand un joueur a retourné toutes ses cartes, chacun des autres joue **un dernier tour**. Ensuite, on révèle tout et on compte.
+- La partie s'arrête quand un joueur atteint **100 points**. Le plus petit total gagne.
+
+### Variantes propres à Nuagio
+
+Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.luau` :
+
+- **Prisme** (5 cartes) : vaut 0 point et compte comme n'importe quelle valeur pour aligner une colonne.
+- **Pari du Voyageur** : celui qui termine la manche gagne **-5 points** s'il a strictement le plus petit score de la manche, sinon il prend **+10 points**.
+
+## Fonctionnement en ligne
+
+- **Lobby** : « Partie rapide » (table de 4, complétée par des bots au bout de 10 secondes) ou table privée de 2 à 8 places, où l'hôte ajoute des bots et lance la partie.
+- **Serveur seul juge** : toute la logique tourne sur le serveur. Les clients ne voient jamais les cartes cachées des autres.
+- **Minuteurs** : 30 secondes par tour. Si un joueur ne joue pas, le serveur joue à sa place. Si un joueur quitte, un bot le remplace.
+
+## Organisation du code
+
+| Dossier | Dans Roblox | Rôle |
+|---|---|---|
+| `src/shared/Config.luau` | ReplicatedStorage.Shared | Réglages : paquet, scores, minuteurs, noms des bots |
+| `src/shared/Rules.luau` | ReplicatedStorage.Shared | Règles du jeu (logique pure, testable) |
+| `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
+| `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
+| `src/server/RoomManager.luau` | ServerScriptService.Server | Tables, matchmaking, lancement |
+| `src/server/GameSession.luau` | ServerScriptService.Server | Partie en cours, minuteurs, bots |
+| `src/server/World.luau` | ServerScriptService.Server | Décor des îles flottantes |
+| `src/client/*` | StarterPlayerScripts.Client | Interface : lobby, salon, table de jeu |
+
+## Tests des règles (facultatif)
+
+Les règles et les bots se testent hors de Roblox avec le programme [Luau](https://github.com/luau-lang/luau/releases) :
+
+```bash
+tests/run.sh chemin/vers/luau
+```
+
+Le test simule aussi 60 parties complètes entre bots, de 2 à 8 joueurs.

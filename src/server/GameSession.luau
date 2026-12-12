@@ -1,0 +1,261 @@
+--!strict
+-- Nuagio : une partie en cours sur une table.
+-- Fait avancer les règles, gère les minuteurs, fait jouer les bots
+-- et envoie à chaque joueur humain une vue filtrée de la partie.
+
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Shared = ReplicatedStorage:WaitForChild("Shared")
+local Config = require(Shared:WaitForChild("Config"))
+local Rules = require(Shared:WaitForChild("Rules"))
+local Bot = require(Shared:WaitForChild("Bot"))
+
+local GameSession = {}
+GameSession.__index = GameSession
+
+export type Seat = { id: number, name: string, isBot: boolean }
+
+export type Session = typeof(setmetatable(
+	{} :: {
+		state: Rules.State,
+		remote: RemoteEvent,
+		timerKey: string?,
+		deadline: number?,
+		botToken: number,
+		turnCount: number,
+		closed: boolean,
+		ended: boolean,
+		onEnd: (Session) -> (),
+	},
+	GameSession
+))
+
+local rng = Random.new()
+local function rand(n: number): number
+	return rng:NextInteger(1, n)
+end
+
+local function now(): number
+	return workspace:GetServerTimeNow()
+end
+
+function GameSession.new(seats: { Seat }, remote: RemoteEvent, onEnd: (Session) -> ()): Session
+	local self = setmetatable({
+		state = Rules.newGame(seats, rand),
+		remote = remote,
+		timerKey = nil,
+		deadline = nil,
+		botToken = 0,
+		turnCount = 0,
+		closed = false,
+		ended = false,
+		onEnd = onEnd,
+	}, GameSession)
+	self:afterChange()
+	return self
+end
+
+function GameSession.humanIds(self: Session): { number }
+	local ids = {}
+	for _, p in self.state.players do
+		if not p.isBot then
+			table.insert(ids, p.id)
+		end
+	end
+	return ids
+end
+
+function GameSession.broadcast(self: Session, events: { Rules.Event })
+	local view = Rules.view(self.state) :: any
+	view.deadline = self.deadline
+	for _, id in self:humanIds() do
+		local player = Players:GetPlayerByUserId(id)
+		if player then
+			self.remote:FireClient(player, view, events)
+		end
+	end
+end
+
+function GameSession.sendTo(self: Session, player: Player)
+	local view = Rules.view(self.state) :: any
+	view.deadline = self.deadline
+	self.remote:FireClient(player, view, {})
+end
+
+function GameSession.afterChange(self: Session)
+	if self.closed then
+		return
+	end
+	local s = self.state
+	local events = s.events
+	s.events = {}
+	for _, e in events do
+		if e.kind == "turnStart" or e.kind == "roundStart" then
+			self.turnCount += 1
+		end
+	end
+	self:scheduleTimer()
+	self:broadcast(events)
+	self:scheduleBots()
+	if s.phase == "gameEnd" and not self.ended then
+		self.ended = true
+		self.onEnd(self)
+	end
+end
+
+function GameSession.scheduleTimer(self: Session)
+	local s = self.state
+	local key = s.phase .. ":" .. s.round .. ":" .. self.turnCount
+	if key == self.timerKey then
+		return
+	end
+	self.timerKey = key
+	local duration: number? = nil
+	if s.phase == "reveal" then
+		duration = Config.REVEAL_TIME
+	elseif s.phase == "turn" then
+		duration = Config.TURN_TIME
+	elseif s.phase == "roundEnd" then
+		duration = Config.ROUND_END_DELAY
+	end
+	if duration == nil then
+		self.deadline = nil
+		return
+	end
+	self.deadline = now() + duration
+	task.delay(duration, function()
+		if self.closed or self.timerKey ~= key then
+			return
+		end
+		self:onTimeout()
+	end)
+end
+
+-- Fait jouer automatiquement une action (bot ou joueur trop lent).
+function GameSession.autoStep(self: Session, id: number): boolean
+	local action = Bot.decide(self.state, id)
+	if not action then
+		return false
+	end
+	local ok, err = Bot.apply(self.state, id, action)
+	if not ok then
+		warn("[Nuagio] action automatique refusée :", err)
+	end
+	return ok
+end
+
+function GameSession.onTimeout(self: Session)
+	local s = self.state
+	if s.phase == "reveal" then
+		for _, p in s.players do
+			while s.phase == "reveal" and p.revealsLeft > 0 do
+				if not self:autoStep(p.id) then
+					break
+				end
+			end
+		end
+	elseif s.phase == "turn" then
+		local id = s.players[s.current].id
+		-- Pioche puis pose : deux étapes maximum pour finir le tour.
+		for _ = 1, 2 do
+			if s.phase ~= "turn" or s.players[s.current].id ~= id then
+				break
+			end
+			if not self:autoStep(id) then
+				break
+			end
+		end
+	elseif s.phase == "roundEnd" then
+		Rules.startRound(s)
+	end
+	self:afterChange()
+end
+
+function GameSession.scheduleBots(self: Session)
+	self.botToken += 1
+	local token = self.botToken
+	local s = self.state
+	local botId: number? = nil
+	local delay = Config.BOT_THINK_TIME
+	if s.phase == "reveal" then
+		for _, p in s.players do
+			if p.isBot and p.revealsLeft > 0 then
+				botId = p.id
+				delay = 0.35
+				break
+			end
+		end
+	elseif s.phase == "turn" then
+		local p = s.players[s.current]
+		if p.isBot then
+			botId = p.id
+		end
+	end
+	if botId == nil then
+		return
+	end
+	local id = botId :: number
+	task.delay(delay, function()
+		if self.closed or self.botToken ~= token then
+			return
+		end
+		self:autoStep(id)
+		self:afterChange()
+	end)
+end
+
+local VALID = {
+	reveal = true,
+	drawDeck = true,
+	takeDiscard = true,
+	replace = true,
+	discardAndReveal = true,
+}
+
+-- Action envoyée par un joueur humain (tout est revérifié par les règles).
+function GameSession.handleAction(self: Session, player: Player, action: any): (boolean, string?)
+	if self.closed then
+		return false, "La partie est terminée."
+	end
+	if type(action) ~= "table" or type(action.kind) ~= "string" or not VALID[action.kind] then
+		return false, "Action invalide."
+	end
+	local slot = action.slot
+	if slot ~= nil then
+		if type(slot) ~= "number" or slot ~= math.floor(slot) or slot < 1 or slot > Config.GRID_SIZE then
+			return false, "Emplacement invalide."
+		end
+	end
+	local p = Rules.findPlayer(self.state, player.UserId)
+	if not p or p.isBot then
+		return false, "Tu ne joues pas à cette table."
+	end
+	local ok, err = Bot.apply(self.state, player.UserId, { kind = action.kind, slot = slot })
+	if ok then
+		self:afterChange()
+	end
+	return ok, err
+end
+
+-- Un joueur quitte : un bot reprend sa place pour que la partie continue.
+function GameSession.replaceWithBot(self: Session, userId: number)
+	local p = Rules.findPlayer(self.state, userId)
+	if not p or p.isBot then
+		return
+	end
+	p.isBot = true
+	p.connected = false
+	p.name ..= " (bot)"
+	if #self:humanIds() == 0 then
+		self:close()
+		return
+	end
+	self:afterChange()
+end
+
+function GameSession.close(self: Session)
+	self.closed = true
+end
+
+return GameSession
