@@ -3,6 +3,7 @@
 
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local Config = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Config"))
+local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 
 local CardView = {}
@@ -26,9 +27,10 @@ function CardView.colorFor(value: number): (Color3, Color3)
 	end
 end
 
-local function cloudBack(card: GuiObject)
+local function cloudBack(card: GuiObject, backId: string?)
+	local style = Ranks.back(backId)
 	card.BackgroundColor3 = Color3.fromRGB(255, 255, 255)
-	Ui.gradient(Color3.fromRGB(95, 140, 225), Color3.fromRGB(165, 210, 255), 90).Parent = card
+	Ui.gradient(style.top, style.bottom, 90).Parent = card
 	-- Un petit nuage fait de trois bulles.
 	local holder = Ui.new("Frame", {
 		BackgroundTransparency = 1,
@@ -44,7 +46,7 @@ local function cloudBack(card: GuiObject)
 	}
 	for _, b in bubbles do
 		Ui.new("Frame", {
-			BackgroundColor3 = Color3.fromRGB(255, 255, 255),
+			BackgroundColor3 = style.cloud,
 			BackgroundTransparency = 0.05,
 			Position = UDim2.fromScale(b[1], b[2]),
 			Size = UDim2.fromScale(b[3], b[4]),
@@ -110,8 +112,11 @@ local function crystalFace(card: GuiObject, value: number)
 	})
 end
 
+export type Options = { back: string?, noAspect: boolean? }
+
 -- Crée une carte. `onClick` est appelé quand on clique dessus.
-function CardView.create(data: CardData?, props: { [string]: any }?, onClick: (() -> ())?): TextButton
+-- options.back : dos de carte à afficher ; options.noAspect : pas de ratio imposé (animations).
+function CardView.create(data: CardData?, props: { [string]: any }?, onClick: (() -> ())?, options: Options?): TextButton
 	local card = Ui.new("TextButton", {
 		Text = "",
 		AutoButtonColor = false,
@@ -123,7 +128,9 @@ function CardView.create(data: CardData?, props: { [string]: any }?, onClick: ((
 			(card :: any)[k] = v
 		end
 	end
-	Ui.new("UIAspectRatioConstraint", { AspectRatio = 0.72, Parent = card })
+	if not (options and options.noAspect) then
+		Ui.new("UIAspectRatioConstraint", { AspectRatio = 0.72, Parent = card })
+	end
 
 	if data == nil or data.gone then
 		card.BackgroundTransparency = 1
@@ -132,7 +139,7 @@ function CardView.create(data: CardData?, props: { [string]: any }?, onClick: ((
 		crystalFace(card, data.card :: number)
 		Ui.stroke(Color3.fromRGB(255, 255, 255), 2, 0.3).Parent = card
 	else
-		cloudBack(card)
+		cloudBack(card, options and options.back)
 		Ui.stroke(Color3.fromRGB(255, 255, 255), 2, 0.3).Parent = card
 	end
 

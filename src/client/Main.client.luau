@@ -1,17 +1,21 @@
 --!strict
--- Nuagio : interface du joueur (lobby, salon, table de jeu).
+-- Nuagio : interface du joueur (menu à onglets, salon, table de jeu).
 -- Le client n'envoie que des demandes : le serveur vérifie tout.
 
+local HttpService = game:GetService("HttpService")
 local Players = game:GetService("Players")
 local ReplicatedStorage = game:GetService("ReplicatedStorage")
 local RunService = game:GetService("RunService")
+local SocialService = game:GetService("SocialService")
 local TweenService = game:GetService("TweenService")
 
 local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
+local Ranks = require(Shared:WaitForChild("Ranks"))
 local Remotes = require(Shared:WaitForChild("Remotes"))
 local Ui = require(script.Parent:WaitForChild("Ui"))
 local CardView = require(script.Parent:WaitForChild("CardView"))
+local Animator = require(script.Parent:WaitForChild("Animator"))
 
 local player = Players.LocalPlayer
 local remotes = Remotes.get()
@@ -19,11 +23,19 @@ local C = Ui.Colors
 
 -- État local ----------------------------------------------------------------
 
-local lobby: any = { rooms = {}, myRoom = nil }
+local lobby: any = { rooms = {}, myRoom = nil, players = {} }
 local view: any = nil -- dernière vue de partie reçue
+local profile: any = nil
+local profileSaved = true
+local leaderboard: { any }? = nil
+local tab = "play" -- "play" | "ranked" | "rules" | "collection"
 local discardMode = false -- après « Défausser », on choisit une carte à retourner
 local createSize = 4
-local showRules = false
+local createPrivate = false
+local codeInput = ""
+local refs = Animator.newRefs()
+local renderGen = 0
+local delayScoreboard = false
 
 -- Racine ---------------------------------------------------------------------
 
@@ -43,6 +55,8 @@ local root = Ui.new("Frame", {
 	Parent = gui,
 }, { Ui.gradient(C.SkyTop, C.SkyBottom, 90) })
 
+Animator.init(gui)
+
 local toastLabel = Ui.label("", {
 	Size = UDim2.new(0.6, 0, 0, 44),
 	Position = UDim2.new(0.5, 0, 1, -70),
@@ -50,7 +64,7 @@ local toastLabel = Ui.label("", {
 	BackgroundColor3 = C.Panel,
 	BackgroundTransparency = 0.1,
 	Visible = false,
-	ZIndex = 50,
+	ZIndex = 60,
 	MaxText = 22,
 	Parent = gui,
 })
@@ -63,7 +77,7 @@ local function toast(text: string)
 	local token = toastToken
 	toastLabel.Text = text
 	toastLabel.Visible = true
-	task.delay(3, function()
+	task.delay(4, function()
 		if token == toastToken then
 			toastLabel.Visible = false
 		end
@@ -92,147 +106,162 @@ local function panel(props: { [string]: any }?): Frame
 	return Ui.new("Frame", base, { Ui.corner(16) })
 end
 
+-- Libellés mis à jour chaque image (comptes à rebours).
+-- Attributs : EndTime (sinon fin du tour), Format ("%d" = secondes restantes), Danger.
 local timerLabels: { TextLabel } = {}
+local function timerLabel(label: TextLabel, format: string, endTime: number?, danger: boolean?)
+	label:SetAttribute("Format", format)
+	if endTime then
+		label:SetAttribute("EndTime", endTime)
+	end
+	label:SetAttribute("Danger", danger == true)
+	table.insert(timerLabels, label)
+end
 
--- Règles -----------------------------------------------------------------------
+local render: () -> ()
 
-local RULES_TEXT = table.concat({
-	"But : finir avec le MOINS de points possible. La partie s'arrête quand quelqu'un atteint "
-		.. Config.SCORE_LIMIT
-		.. " points.",
-	"",
-	"Chaque joueur a 12 cristaux cachés (4 colonnes x 3 lignes) et en retourne 2 au départ.",
-	"",
-	"À ton tour : pioche une carte dans la pioche OU prends la carte de la défausse.",
-	"- Remplace l'une de tes cartes (cachée ou visible) : l'ancienne part à la défausse.",
-	"- Ou, si la carte vient de la pioche, défausse-la et retourne une de tes cartes cachées.",
-	"",
-	"Colonne alignée : 3 cristaux identiques dans une colonne disparaissent (0 point).",
-	"PRISME (nouveau) : vaut 0 et compte comme n'importe quelle valeur pour aligner une colonne.",
-	"",
-	"Quand un joueur a tout retourné, chacun joue un dernier tour, puis on compte.",
-	"PARI DU VOYAGEUR (nouveau) : celui qui termine gagne "
-		.. Config.FINISHER_BONUS
-		.. " points s'il a strictement le plus petit score de la manche, sinon +"
-		.. Config.FINISHER_PENALTY
-		.. ".",
-}, "\n")
+local function myTier()
+	return Ranks.tierFor(if profile then profile.points else 0)
+end
 
-local function rulesOverlay()
-	local overlay = Ui.new("TextButton", {
-		Text = "",
-		AutoButtonColor = false,
-		Size = UDim2.fromScale(1, 1),
-		BackgroundColor3 = Color3.new(0, 0, 0),
-		BackgroundTransparency = 0.4,
-		ZIndex = 20,
-		Parent = root,
-	})
+-- Onglet : règles ----------------------------------------------------------------
+
+local function section(parent: Instance, order: number, title: string, body: string, height: number)
 	local box = panel({
-		Size = UDim2.fromScale(0.7, 0.8),
-		Position = UDim2.fromScale(0.5, 0.5),
-		AnchorPoint = Vector2.new(0.5, 0.5),
-		ZIndex = 21,
-		Parent = overlay,
+		BackgroundColor3 = C.PanelLight,
+		Size = UDim2.new(1, -12, 0, height),
+		LayoutOrder = order,
+		Parent = parent,
 	})
-	Ui.padding(20).Parent = box
-	Ui.label("Règles de Nuagio", { Size = UDim2.new(1, 0, 0, 40), ZIndex = 22, TextColor3 = C.Accent, Parent = box })
-	Ui.label(RULES_TEXT, {
-		Size = UDim2.new(1, 0, 1, -110),
-		Position = UDim2.fromOffset(0, 50),
+	Ui.padding(12).Parent = box
+	Ui.label(title, { Size = UDim2.new(1, 0, 0, 26), TextXAlignment = Enum.TextXAlignment.Left, TextColor3 = C.Accent, MaxText = 22, Parent = box })
+	Ui.label(body, {
+		Size = UDim2.new(1, 0, 1, -30),
+		Position = UDim2.fromOffset(0, 30),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		TextYAlignment = Enum.TextYAlignment.Top,
 		TextWrapped = true,
 		Font = Ui.FontLight,
-		ZIndex = 22,
-		MaxText = 20,
+		MaxText = 18,
 		Parent = box,
 	})
-	local close = Ui.button("Fermer", C.Button, nil, {
-		Position = UDim2.new(0.5, 0, 1, -50),
-		AnchorPoint = Vector2.new(0.5, 0),
-		ZIndex = 22,
-		Parent = box,
-	})
-	close.Activated:Connect(function()
-		showRules = false
-		overlay:Destroy()
-	end)
-	overlay.Activated:Connect(function()
-		showRules = false
-		overlay:Destroy()
-	end)
+	return box
 end
 
--- Écran : lobby ----------------------------------------------------------------
-
-local render: () -> ()
-
-local function renderLobby()
-	Ui.label("NUAGIO", {
-		Size = UDim2.new(1, 0, 0.14, 0),
-		Position = UDim2.fromScale(0, 0.05),
-		TextColor3 = C.Text,
-		TextStrokeTransparency = 0.5,
-		MaxText = 96,
-		Parent = root,
-	})
-	Ui.label("Récolte les cristaux des îles flottantes. Le plus petit score gagne !", {
-		Size = UDim2.new(0.8, 0, 0.05, 0),
-		Position = UDim2.fromScale(0.1, 0.19),
-		TextColor3 = C.TextDim,
+local function exampleCards(parent: Instance, order: number, caption: string, cards: { any })
+	local row = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -12, 0, 110), LayoutOrder = order, Parent = parent })
+	local holder = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.5, 0, 1, 0), Parent = row })
+	Ui.list(Enum.FillDirection.Horizontal, 8).Parent = holder
+	for i, c in cards do
+		CardView.create(c, { Size = UDim2.fromOffset(66, 92), LayoutOrder = i, Parent = holder })
+	end
+	Ui.label(caption, {
+		Size = UDim2.new(0.5, -10, 1, 0),
+		Position = UDim2.new(0.5, 10, 0, 0),
+		TextXAlignment = Enum.TextXAlignment.Left,
+		TextWrapped = true,
 		Font = Ui.FontLight,
-		MaxText = 24,
-		Parent = root,
+		MaxText = 18,
+		Parent = row,
 	})
+end
 
-	-- Colonne gauche : actions
-	local left = panel({
-		Size = UDim2.fromScale(0.36, 0.6),
-		Position = UDim2.fromScale(0.08, 0.3),
-		Parent = root,
+local function renderRules(area: Frame)
+	local scroll = Ui.new("ScrollingFrame", {
+		Size = UDim2.fromScale(1, 1),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 8,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		Parent = area,
 	})
+	Ui.list(Enum.FillDirection.Vertical, 10).Parent = scroll
+	section(scroll, 1, "But du jeu", "Finir avec le MOINS de points possible. La partie s'arrête quand un joueur atteint " .. Config.SCORE_LIMIT .. " points : le plus petit total gagne.", 90)
+	section(scroll, 2, "Mise en place", "Chaque joueur reçoit 12 cristaux cachés sous les nuages (4 colonnes x 3 lignes) et en retourne 2. Celui dont les deux cartes valent le plus commence.", 100)
+	exampleCards(scroll, 3, "Les cristaux valent de -3 (givre, très précieux) à 10 (orage). Plus c'est bas, mieux c'est !", {
+		{ up = true, gone = false, card = -3 },
+		{ up = true, gone = false, card = 2 },
+		{ up = true, gone = false, card = 6 },
+		{ up = true, gone = false, card = 10 },
+	})
+	section(scroll, 4, "Ton tour", "1. Pioche une carte dans la pioche, OU prends la carte du dessus de la défausse.\n2. Remplace l'une de tes cartes (cachée ou visible) : l'ancienne part à la défausse.\n   Ou, si ta carte vient de la pioche, défausse-la et retourne une de tes cartes cachées.", 140)
+	exampleCards(scroll, 5, "Colonne alignée : 3 cartes identiques dans une colonne disparaissent. Elles ne comptent plus aucun point !", {
+		{ up = true, gone = false, card = 7 },
+		{ up = true, gone = false, card = 7 },
+		{ up = true, gone = false, card = 7 },
+	})
+	exampleCards(scroll, 6, "PRISME : vaut 0 point et remplace n'importe quelle valeur pour aligner une colonne.", {
+		{ up = true, gone = false, card = 5 },
+		{ up = true, gone = false, card = Config.PRISM },
+		{ up = true, gone = false, card = 5 },
+	})
+	section(scroll, 7, "Fin de manche", "Quand un joueur a retourné toutes ses cartes, chacun des autres joue un dernier tour. Ensuite, toutes les cartes sont révélées et on compte les points.", 100)
+	section(scroll, 8, "Pari du Voyageur", "Celui qui termine la manche gagne " .. Config.FINISHER_BONUS .. " points s'il a strictement le plus petit score de la manche. Sinon, il prend +" .. Config.FINISHER_PENALTY .. " points. Ne termine pas trop tôt !", 100)
+	section(scroll, 9, "Mode classé", "Les parties classées se jouent entre vrais joueurs. Ta place rapporte des points de classement (de +" .. Ranks.WIN_POINTS .. " pour le 1er à " .. Ranks.LAST_POINTS .. " pour le dernier). Abandonner coûte " .. Ranks.LEAVE_POINTS .. " points. Chaque nouveau rang débloque un dos de carte.", 120)
+end
+
+-- Onglet : jouer ----------------------------------------------------------------
+
+local function renderPlay(area: Frame)
+	local left = panel({ Size = UDim2.new(0.44, -10, 1, 0), Parent = area })
 	Ui.padding(18).Parent = left
-	Ui.list(Enum.FillDirection.Vertical, 14).Parent = left
+	Ui.list(Enum.FillDirection.Vertical, 12).Parent = left
 
 	Ui.button("Partie rapide", C.Good, function()
 		sendLobby("quick")
-	end, { Size = UDim2.new(1, 0, 0, 60), LayoutOrder = 1, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = left })
+	end, { Size = UDim2.new(1, 0, 0, 56), LayoutOrder = 1, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = left })
 
-	Ui.label("Créer une table privée", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
+	Ui.label("Créer une table", { LayoutOrder = 2, Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
 
-	local sizeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 3, Parent = left })
+	local sizeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 3, Parent = left })
 	Ui.list(Enum.FillDirection.Horizontal, 10).Parent = sizeRow
 	Ui.button("-", C.PanelLight, function()
 		createSize = math.max(Config.MIN_PLAYERS, createSize - 1)
 		render()
-	end, { Size = UDim2.fromOffset(48, 48), LayoutOrder = 1, Parent = sizeRow })
-	Ui.label(createSize .. " joueurs", { Size = UDim2.fromOffset(140, 40), LayoutOrder = 2, MaxText = 24, Parent = sizeRow })
+	end, { Size = UDim2.fromOffset(44, 44), LayoutOrder = 1, Parent = sizeRow })
+	Ui.label(createSize .. " joueurs", { Size = UDim2.fromOffset(130, 40), LayoutOrder = 2, MaxText = 22, Parent = sizeRow })
 	Ui.button("+", C.PanelLight, function()
 		createSize = math.min(Config.MAX_PLAYERS, createSize + 1)
 		render()
-	end, { Size = UDim2.fromOffset(48, 48), LayoutOrder = 3, Parent = sizeRow })
+	end, { Size = UDim2.fromOffset(44, 44), LayoutOrder = 3, Parent = sizeRow })
+	Ui.button(if createPrivate then "Privée (sur invitation)" else "Publique", if createPrivate then C.ButtonAlt else C.PanelLight, function()
+		createPrivate = not createPrivate
+		render()
+	end, { Size = UDim2.new(1, 0, 0, 40), LayoutOrder = 4, Parent = left })
 
 	Ui.button("Créer la table", C.Button, function()
-		sendLobby("create", { maxPlayers = createSize })
-	end, { Size = UDim2.new(1, 0, 0, 52), LayoutOrder = 4, Parent = left })
-
-	Ui.button("Règles du jeu", C.ButtonAlt, function()
-		showRules = true
-		rulesOverlay()
+		sendLobby("create", { maxPlayers = createSize, private = createPrivate })
 	end, { Size = UDim2.new(1, 0, 0, 48), LayoutOrder = 5, Parent = left })
 
-	-- Colonne droite : tables ouvertes
-	local right = panel({
-		Size = UDim2.fromScale(0.42, 0.6),
-		Position = UDim2.fromScale(0.5, 0.3),
-		Parent = root,
-	})
+	Ui.label("Rejoindre avec un code", { LayoutOrder = 6, Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, MaxText = 20, Parent = left })
+	local codeRow = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 44), LayoutOrder = 7, Parent = left })
+	local box = Ui.new("TextBox", {
+		Size = UDim2.new(0.55, 0, 1, 0),
+		BackgroundColor3 = C.PanelLight,
+		TextColor3 = C.Text,
+		PlaceholderText = "ex. K7QZ",
+		PlaceholderColor3 = C.TextDim,
+		Text = codeInput,
+		Font = Ui.Font,
+		TextScaled = true,
+		ClearTextOnFocus = false,
+		Parent = codeRow,
+	}, { Ui.corner(10), Ui.new("UITextSizeConstraint", { MaxTextSize = 24 }) })
+	box:GetPropertyChangedSignal("Text"):Connect(function()
+		codeInput = box.Text
+	end)
+	Ui.button("Rejoindre", C.Button, function()
+		sendLobby("joinCode", { code = codeInput })
+	end, { Size = UDim2.new(0.42, 0, 1, 0), Position = UDim2.fromScale(0.58, 0), Parent = codeRow })
+
+	-- Tables publiques
+	local right = panel({ Size = UDim2.new(0.56, -10, 1, 0), Position = UDim2.new(0.44, 10, 0, 0), Parent = area })
 	Ui.padding(18).Parent = right
-	Ui.label("Tables ouvertes", { Size = UDim2.new(1, 0, 0, 32), TextColor3 = C.Accent, Parent = right })
+	Ui.label("Tables ouvertes", { Size = UDim2.new(1, 0, 0, 30), TextColor3 = C.Accent, Parent = right })
 	local scroll = Ui.new("ScrollingFrame", {
-		Size = UDim2.new(1, 0, 1, -44),
-		Position = UDim2.fromOffset(0, 44),
+		Size = UDim2.new(1, 0, 1, -40),
+		Position = UDim2.fromOffset(0, 40),
 		BackgroundTransparency = 1,
 		BorderSizePixel = 0,
 		ScrollBarThickness = 6,
@@ -241,35 +270,25 @@ local function renderLobby()
 		Parent = right,
 	})
 	Ui.list(Enum.FillDirection.Vertical, 8).Parent = scroll
-
 	local count = 0
 	for _, room in lobby.rooms do
 		if room.status == "waiting" then
 			count += 1
-			local row = panel({
-				BackgroundColor3 = C.PanelLight,
-				Size = UDim2.new(1, -10, 0, 56),
-				LayoutOrder = room.id,
-				Parent = scroll,
-			})
+			local row = panel({ BackgroundColor3 = C.PanelLight, Size = UDim2.new(1, -10, 0, 54), LayoutOrder = room.id, Parent = scroll })
 			Ui.label(room.name .. "  (" .. #room.seats .. "/" .. room.maxPlayers .. ")", {
 				Size = UDim2.new(0.62, 0, 1, -16),
 				Position = UDim2.fromOffset(12, 8),
 				TextXAlignment = Enum.TextXAlignment.Left,
-				MaxText = 22,
+				MaxText = 20,
 				Parent = row,
 			})
 			Ui.button("Rejoindre", C.Button, function()
 				sendLobby("join", { roomId = room.id })
-			end, {
-				Size = UDim2.new(0.32, 0, 1, -14),
-				Position = UDim2.new(0.66, 0, 0, 7),
-				Parent = row,
-			})
+			end, { Size = UDim2.new(0.32, 0, 1, -14), Position = UDim2.new(0.66, 0, 0, 7), Parent = row })
 		end
 	end
 	if count == 0 then
-		Ui.label("Aucune table pour l'instant. Lance une partie rapide !", {
+		Ui.label("Aucune table publique pour l'instant. Lance une partie rapide !", {
 			Size = UDim2.new(1, 0, 0, 30),
 			TextColor3 = C.TextDim,
 			Font = Ui.FontLight,
@@ -279,43 +298,286 @@ local function renderLobby()
 	end
 end
 
+-- Onglet : classé ----------------------------------------------------------------
+
+local function renderRanked(area: Frame)
+	local points = if profile then profile.points else 0
+	local tier = Ranks.tierFor(points)
+	local nextTier = Ranks.nextTier(points)
+
+	local left = panel({ Size = UDim2.new(0.5, -10, 1, 0), Parent = area })
+	Ui.padding(18).Parent = left
+	Ui.list(Enum.FillDirection.Vertical, 10).Parent = left
+	Ui.label("Ton rang", { Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, LayoutOrder = 1, MaxText = 20, Parent = left })
+	Ui.label(tier.name, { Size = UDim2.new(1, 0, 0, 54), TextColor3 = tier.color, LayoutOrder = 2, MaxText = 52, Parent = left })
+	Ui.label(points .. " points de classement", { Size = UDim2.new(1, 0, 0, 26), LayoutOrder = 3, MaxText = 22, Parent = left })
+
+	local bar = Ui.new("Frame", { Size = UDim2.new(1, 0, 0, 16), BackgroundColor3 = C.PanelLight, LayoutOrder = 4, Parent = left }, { Ui.round() })
+	local progress = 1
+	if nextTier then
+		progress = (points - tier.minPoints) / (nextTier.minPoints - tier.minPoints)
+	end
+	Ui.new("Frame", { Size = UDim2.fromScale(math.clamp(progress, 0.03, 1), 1), BackgroundColor3 = tier.color, Parent = bar }, { Ui.round() })
+	Ui.label(if nextTier then "Prochain rang : " .. nextTier.name .. " à " .. nextTier.minPoints .. " points" else "Rang maximum atteint !", {
+		Size = UDim2.new(1, 0, 0, 22),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		LayoutOrder = 5,
+		MaxText = 18,
+		Parent = left,
+	})
+	if profile then
+		Ui.label(string.format("Parties classées : %d  |  Victoires : %d", profile.rankedGames, profile.rankedWins), {
+			Size = UDim2.new(1, 0, 0, 22),
+			Font = Ui.FontLight,
+			LayoutOrder = 6,
+			MaxText = 18,
+			Parent = left,
+		})
+	end
+	Ui.button("Chercher une partie classée", C.Accent, function()
+		sendLobby("ranked")
+	end, { Size = UDim2.new(1, 0, 0, 56), LayoutOrder = 7, TextColor3 = Color3.fromRGB(60, 40, 0), Parent = left })
+	Ui.label(string.format("1er : +%d  |  dernier : %d  |  abandon : %d", Ranks.WIN_POINTS, Ranks.LAST_POINTS, Ranks.LEAVE_POINTS), {
+		Size = UDim2.new(1, 0, 0, 20),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		LayoutOrder = 8,
+		MaxText = 16,
+		Parent = left,
+	})
+	if not profileSaved then
+		Ui.label("Progression non sauvegardée : active l'accès aux API (voir le README).", {
+			Size = UDim2.new(1, 0, 0, 36),
+			TextColor3 = C.Bad,
+			TextWrapped = true,
+			LayoutOrder = 9,
+			MaxText = 16,
+			Parent = left,
+		})
+	end
+
+	local right = panel({ Size = UDim2.new(0.5, -10, 1, 0), Position = UDim2.new(0.5, 10, 0, 0), Parent = area })
+	Ui.padding(18).Parent = right
+	Ui.label("Top 10", { Size = UDim2.new(1, 0, 0, 30), TextColor3 = C.Accent, Parent = right })
+	local list = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -40), Position = UDim2.fromOffset(0, 40), Parent = right })
+	Ui.list(Enum.FillDirection.Vertical, 6).Parent = list
+	if leaderboard == nil then
+		Ui.label("Chargement...", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 18, Parent = list })
+	elseif #(leaderboard :: { any }) == 0 then
+		Ui.label("Personne n'est encore classé. Sois le premier !", { Size = UDim2.new(1, 0, 0, 26), TextColor3 = C.TextDim, MaxText = 18, Parent = list })
+	else
+		for i, entry in leaderboard :: { any } do
+			if i > 10 then
+				break
+			end
+			local t = Ranks.tierFor(entry.points)
+			local row = panel({ BackgroundColor3 = C.PanelLight, Size = UDim2.new(1, 0, 0, 30), LayoutOrder = i, Parent = list })
+			Ui.label(i .. ". " .. entry.name, { Size = UDim2.new(0.6, 0, 1, -8), Position = UDim2.fromOffset(10, 4), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 16, Parent = row })
+			Ui.label(entry.points .. " pts  " .. t.name, {
+				Size = UDim2.new(0.38, -10, 1, -8),
+				Position = UDim2.new(0.62, 0, 0, 4),
+				TextXAlignment = Enum.TextXAlignment.Right,
+				TextColor3 = t.color,
+				MaxText = 16,
+				Parent = row,
+			})
+		end
+	end
+end
+
+-- Onglet : collection ---------------------------------------------------------------
+
+local function renderCollection(area: Frame)
+	local box = panel({ Size = UDim2.fromScale(1, 1), Parent = area })
+	Ui.padding(18).Parent = box
+	Ui.label("Dos de cartes : monte en classé pour en débloquer de nouveaux !", { Size = UDim2.new(1, 0, 0, 28), TextColor3 = C.TextDim, MaxText = 20, Parent = box })
+	local gridFrame = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -40), Position = UDim2.fromOffset(0, 40), Parent = box })
+	Ui.new("UIGridLayout", {
+		CellSize = UDim2.new(1 / 3, -12, 0.5, -12),
+		CellPadding = UDim2.fromOffset(12, 12),
+		SortOrder = Enum.SortOrder.LayoutOrder,
+		Parent = gridFrame,
+	})
+	local unlocked = Ranks.unlockedBacks(if profile then profile.best else 0)
+	for i, tier in Ranks.TIERS do
+		local back = Ranks.back(tier.back)
+		local isUnlocked = table.find(unlocked, back.id) ~= nil
+		local equipped = profile ~= nil and profile.back == back.id
+		local cell = panel({ BackgroundColor3 = if equipped then C.Button else C.PanelLight, LayoutOrder = i, Parent = gridFrame })
+		if equipped then
+			Ui.stroke(C.Accent, 3).Parent = cell
+		end
+		local card = CardView.create({ up = false, gone = false }, {
+			Size = UDim2.new(0.4, 0, 0.8, 0),
+			Position = UDim2.new(0.05, 0, 0.1, 0),
+			Parent = cell,
+		}, nil, { back = back.id })
+		if not isUnlocked then
+			Ui.new("Frame", { Size = UDim2.fromScale(1, 1), BackgroundColor3 = Color3.new(0, 0, 0), BackgroundTransparency = 0.45, Parent = card }, { Ui.corner(8) })
+		end
+		Ui.label(back.name, { Size = UDim2.new(0.5, 0, 0, 26), Position = UDim2.new(0.48, 0, 0.12, 0), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 20, Parent = cell })
+		Ui.label("Rang " .. tier.name, {
+			Size = UDim2.new(0.5, 0, 0, 20),
+			Position = UDim2.new(0.48, 0, 0.12, 30),
+			TextXAlignment = Enum.TextXAlignment.Left,
+			TextColor3 = tier.color,
+			Font = Ui.FontLight,
+			MaxText = 16,
+			Parent = cell,
+		})
+		local canEquip = isUnlocked and not equipped
+		local label = if equipped then "Équipé" elseif isUnlocked then "Équiper" else "Verrouillé"
+		Ui.button(label, if canEquip then C.Good else C.Panel, if canEquip then function()
+			sendLobby("equipBack", { back = back.id })
+		end else nil, {
+			Size = UDim2.new(0.46, 0, 0, 36),
+			Position = UDim2.new(0.48, 0, 1, -48),
+			AutoButtonColor = canEquip,
+			Parent = cell,
+		})
+	end
+end
+
+-- Menu principal -------------------------------------------------------------------
+
+local TABS = {
+	{ id = "play", name = "Jouer" },
+	{ id = "ranked", name = "Classé" },
+	{ id = "rules", name = "Règles" },
+	{ id = "collection", name = "Collection" },
+}
+
+local function renderMenu()
+	Ui.label("NUAGIO", {
+		Size = UDim2.new(0.5, 0, 0.1, 0),
+		Position = UDim2.fromScale(0.25, 0.03),
+		TextStrokeTransparency = 0.5,
+		MaxText = 80,
+		Parent = root,
+	})
+	Ui.label("Récolte les cristaux des îles flottantes. Le plus petit score gagne !", {
+		Size = UDim2.new(0.8, 0, 0.04, 0),
+		Position = UDim2.fromScale(0.1, 0.13),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 22,
+		Parent = root,
+	})
+
+	-- Badge de rang en haut à droite
+	local tier = myTier()
+	local chip = panel({ Size = UDim2.fromOffset(220, 50), Position = UDim2.new(1, -236, 0, 16), Parent = root })
+	Ui.label(player.DisplayName, { Size = UDim2.new(1, -16, 0, 22), Position = UDim2.fromOffset(8, 4), MaxText = 18, Parent = chip })
+	Ui.label(tier.name .. "  |  " .. (if profile then profile.points else 0) .. " pts", {
+		Size = UDim2.new(1, -16, 0, 18),
+		Position = UDim2.fromOffset(8, 26),
+		TextColor3 = tier.color,
+		MaxText = 16,
+		Parent = chip,
+	})
+
+	local bar = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0.84, 0, 0, 48), Position = UDim2.fromScale(0.08, 0.19), Parent = root })
+	Ui.list(Enum.FillDirection.Horizontal, 10, Enum.HorizontalAlignment.Left).Parent = bar
+	for i, t in TABS do
+		local selected = tab == t.id
+		Ui.button(t.name, if selected then C.Accent else C.Panel, function()
+			tab = t.id
+			if t.id == "ranked" then
+				sendLobby("leaderboard")
+			end
+			render()
+		end, {
+			Size = UDim2.fromOffset(170, 46),
+			LayoutOrder = i,
+			TextColor3 = if selected then Color3.fromRGB(60, 40, 0) else C.Text,
+			Parent = bar,
+		})
+	end
+
+	local area = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(0.84, 0.68), Position = UDim2.fromScale(0.08, 0.28), Parent = root })
+	if tab == "ranked" then
+		renderRanked(area)
+	elseif tab == "rules" then
+		renderRules(area)
+	elseif tab == "collection" then
+		renderCollection(area)
+	else
+		renderPlay(area)
+	end
+end
+
 -- Écran : salon d'attente ------------------------------------------------------
+
+local function promptFriendInvite(room: any)
+	task.spawn(function()
+		local ok, canSend = pcall(function()
+			return SocialService:CanSendGameInviteAsync(player)
+		end)
+		if not ok or not canSend then
+			toast("Invitations indisponibles ici : publie le jeu puis teste depuis Roblox. Donne le code " .. tostring(room.code) .. " à tes amis !")
+			return
+		end
+		local options = Instance.new("ExperienceInviteOptions")
+		options.PromptMessage = "Invite tes amis à ta table Nuagio !"
+		options.LaunchData = HttpService:JSONEncode({ code = room.code, job = game.JobId })
+		local okPrompt, err = pcall(function()
+			SocialService:PromptGameInvite(player, options)
+		end)
+		if not okPrompt then
+			warn("[Nuagio] Invitation impossible :", err)
+		end
+	end)
+end
 
 local function renderRoom(room: any)
 	local box = panel({
-		Size = UDim2.fromScale(0.6, 0.8),
+		Size = UDim2.fromScale(if room.ranked then 0.6 else 0.86, 0.84),
 		Position = UDim2.fromScale(0.5, 0.5),
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		Parent = root,
 	})
 	Ui.padding(20).Parent = box
-	Ui.label(room.name, { Size = UDim2.new(1, 0, 0, 44), TextColor3 = C.Accent, Parent = box })
+	local mainWidth = if room.ranked then 1 else 0.64
+	local main = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.fromScale(mainWidth, 1), Parent = box })
+	Ui.label(room.name, { Size = UDim2.new(1, 0, 0, 40), TextColor3 = C.Accent, Parent = main })
 
 	local info = Ui.label("", {
-		Size = UDim2.new(1, 0, 0, 26),
-		Position = UDim2.fromOffset(0, 48),
+		Size = UDim2.new(1, 0, 0, 24),
+		Position = UDim2.fromOffset(0, 44),
 		TextColor3 = C.TextDim,
 		Font = Ui.FontLight,
-		MaxText = 20,
-		Parent = box,
+		MaxText = 18,
+		Parent = main,
 	})
-	if room.quick and room.countdownEnd then
-		info:SetAttribute("CountdownEnd", room.countdownEnd)
-		table.insert(timerLabels, info)
-	elseif room.hostId == player.UserId then
-		info.Text = "Tu es l'hôte : ajoute des bots ou attends des amis, puis lance la partie."
+	local isHost = room.hostId == player.UserId and not room.quick and not room.ranked
+	if room.ranked then
+		if room.countdownEnd then
+			timerLabel(info, "Départ dans %d s", room.countdownEnd)
+		else
+			info.Text = "File classée : en attente d'un autre joueur..."
+		end
+	elseif room.quick and room.countdownEnd then
+		timerLabel(info, "Départ dans %d s (les places vides seront prises par des bots)", room.countdownEnd)
+	elseif isHost then
+		info.Text = "Tu es l'hôte : invite des amis ou ajoute des bots, puis lance la partie."
 	else
 		info.Text = "En attente du lancement par l'hôte..."
 	end
 
-	local seats = Ui.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 1, -170),
-		Position = UDim2.fromOffset(0, 86),
-		Parent = box,
-	})
+	if not room.ranked and room.code then
+		Ui.label("Code de la table : " .. room.code .. (if room.private then "   (privée)" else "   (publique)"), {
+			Size = UDim2.new(1, 0, 0, 28),
+			Position = UDim2.fromOffset(0, 72),
+			TextColor3 = C.Text,
+			MaxText = 22,
+			Parent = main,
+		})
+	end
+
+	local seats = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 1, -180), Position = UDim2.fromOffset(0, 110), Parent = main })
 	Ui.new("UIGridLayout", {
-		CellSize = UDim2.new(0.48, 0, 0, 48),
+		CellSize = UDim2.new(0.48, 0, 0, 46),
 		CellPadding = UDim2.fromOffset(10, 10),
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder,
@@ -326,7 +588,13 @@ local function renderRoom(room: any)
 		local text = "Place libre"
 		local color = C.PanelLight
 		if seat then
-			text = (if seat.isBot then "[Bot] " else "") .. seat.name .. (if seat.id == room.hostId then "  (hôte)" else "")
+			text = (if seat.isBot then "[Bot] " else "") .. seat.name
+			if seat.rank then
+				text ..= "  [" .. seat.rank .. "]"
+			end
+			if seat.id == room.hostId and not room.quick and not room.ranked then
+				text ..= "  (hôte)"
+			end
 			color = if seat.isBot then C.ButtonAlt else C.Button
 		end
 		local cell = panel({ BackgroundColor3 = color, LayoutOrder = i, Parent = seats })
@@ -334,44 +602,131 @@ local function renderRoom(room: any)
 			Size = UDim2.new(1, -20, 1, -14),
 			Position = UDim2.fromOffset(10, 7),
 			TextColor3 = if seat then C.Text else C.TextDim,
-			MaxText = 22,
+			MaxText = 20,
 			Parent = cell,
 		})
 	end
 
-	local buttons = Ui.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0, 56),
-		Position = UDim2.new(0, 0, 1, -60),
-		Parent = box,
-	})
-	Ui.list(Enum.FillDirection.Horizontal, 12).Parent = buttons
-	if room.hostId == player.UserId and not room.quick then
+	local buttons = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 52), Position = UDim2.new(0, 0, 1, -56), Parent = main })
+	Ui.list(Enum.FillDirection.Horizontal, 10).Parent = buttons
+	if isHost then
 		Ui.button("+ Bot", C.ButtonAlt, function()
 			sendLobby("addBot")
-		end, { Size = UDim2.fromOffset(120, 50), LayoutOrder = 1, Parent = buttons })
+		end, { Size = UDim2.fromOffset(90, 48), LayoutOrder = 1, Parent = buttons })
 		Ui.button("- Bot", C.ButtonAlt, function()
 			sendLobby("removeBot")
-		end, { Size = UDim2.fromOffset(120, 50), LayoutOrder = 2, Parent = buttons })
-		Ui.button("Lancer la partie", C.Good, function()
+		end, { Size = UDim2.fromOffset(90, 48), LayoutOrder = 2, Parent = buttons })
+		Ui.button(if room.private then "Rendre publique" else "Rendre privée", C.PanelLight, function()
+			sendLobby("setPrivate", { private = not room.private })
+		end, { Size = UDim2.fromOffset(170, 48), LayoutOrder = 3, Parent = buttons })
+		Ui.button("Lancer", C.Good, function()
 			sendLobby("start")
-		end, { Size = UDim2.fromOffset(220, 50), LayoutOrder = 3, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = buttons })
+		end, { Size = UDim2.fromOffset(120, 48), LayoutOrder = 4, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = buttons })
 	end
 	Ui.button("Quitter", C.Bad, function()
 		view = nil
 		sendLobby("leave")
-	end, { Size = UDim2.fromOffset(140, 50), LayoutOrder = 4, Parent = buttons })
+	end, { Size = UDim2.fromOffset(110, 48), LayoutOrder = 5, Parent = buttons })
+
+	if room.ranked then
+		return
+	end
+
+	-- Colonne d'invitations
+	local side = panel({ BackgroundColor3 = C.PanelLight, Size = UDim2.new(0.34, 0, 1, 0), Position = UDim2.fromScale(0.66, 0), Parent = box })
+	Ui.padding(12).Parent = side
+	Ui.label("Inviter", { Size = UDim2.new(1, 0, 0, 30), TextColor3 = C.Accent, Parent = side })
+	Ui.button("Inviter des amis Roblox", C.Good, function()
+		promptFriendInvite(room)
+	end, { Size = UDim2.new(1, 0, 0, 46), Position = UDim2.fromOffset(0, 36), TextColor3 = Color3.fromRGB(20, 50, 30), Parent = side })
+	Ui.label("Joueurs sur ce serveur :", {
+		Size = UDim2.new(1, 0, 0, 22),
+		Position = UDim2.fromOffset(0, 92),
+		TextColor3 = C.TextDim,
+		Font = Ui.FontLight,
+		MaxText = 16,
+		Parent = side,
+	})
+	local scroll = Ui.new("ScrollingFrame", {
+		Size = UDim2.new(1, 0, 1, -122),
+		Position = UDim2.fromOffset(0, 120),
+		BackgroundTransparency = 1,
+		BorderSizePixel = 0,
+		ScrollBarThickness = 6,
+		AutomaticCanvasSize = Enum.AutomaticSize.Y,
+		CanvasSize = UDim2.new(),
+		Parent = side,
+	})
+	Ui.list(Enum.FillDirection.Vertical, 6).Parent = scroll
+	local seated = {}
+	for _, seat in room.seats do
+		seated[seat.id] = true
+	end
+	local shown = 0
+	for i, other in lobby.players or {} do
+		if other.id ~= player.UserId and not seated[other.id] then
+			shown += 1
+			local row = panel({ BackgroundColor3 = C.Panel, Size = UDim2.new(1, -8, 0, 40), LayoutOrder = i, Parent = scroll })
+			Ui.label(other.name, { Size = UDim2.new(0.58, 0, 1, -10), Position = UDim2.fromOffset(8, 5), TextXAlignment = Enum.TextXAlignment.Left, MaxText = 16, Parent = row })
+			Ui.button("Inviter", C.Button, function()
+				sendLobby("invitePlayer", { userId = other.id })
+			end, { Size = UDim2.new(0.38, 0, 1, -10), Position = UDim2.new(0.6, 0, 0, 5), Parent = row })
+		end
+	end
+	if shown == 0 then
+		Ui.label("Personne d'autre pour l'instant.", { Size = UDim2.new(1, 0, 0, 24), TextColor3 = C.TextDim, Font = Ui.FontLight, MaxText = 15, Parent = scroll })
+	end
+end
+
+-- Invitation reçue d'un joueur du serveur.
+local function showInvite(data: any)
+	local old = gui:FindFirstChild("InvitePopup")
+	if old then
+		old:Destroy()
+	end
+	local popup = panel({
+		Name = "InvitePopup",
+		Size = UDim2.fromOffset(420, 130),
+		Position = UDim2.new(0.5, 0, 0, -140),
+		AnchorPoint = Vector2.new(0.5, 0),
+		ZIndex = 55,
+		BackgroundTransparency = 0.05,
+		Parent = gui,
+	})
+	Ui.stroke(C.Accent, 2).Parent = popup
+	Ui.padding(12).Parent = popup
+	Ui.label(tostring(data.fromName) .. " t'invite à sa table « " .. tostring(data.roomName) .. " »", {
+		Size = UDim2.new(1, 0, 0, 50),
+		TextWrapped = true,
+		ZIndex = 56,
+		MaxText = 20,
+		Parent = popup,
+	})
+	Ui.button("Rejoindre", C.Good, function()
+		view = nil
+		sendLobby("joinCode", { code = data.code })
+		popup:Destroy()
+	end, { Size = UDim2.new(0.48, 0, 0, 44), Position = UDim2.new(0, 0, 1, -44), ZIndex = 56, TextColor3 = Color3.fromRGB(20, 50, 30), Parent = popup })
+	Ui.button("Ignorer", C.PanelLight, function()
+		popup:Destroy()
+	end, { Size = UDim2.new(0.48, 0, 0, 44), Position = UDim2.new(0.52, 0, 1, -44), ZIndex = 56, Parent = popup })
+	TweenService:Create(popup, TweenInfo.new(0.35, Enum.EasingStyle.Back), { Position = UDim2.new(0.5, 0, 0, 20) }):Play()
+	task.delay(20, function()
+		if popup.Parent then
+			popup:Destroy()
+		end
+	end)
 end
 
 -- Écran : partie ---------------------------------------------------------------
 
-local function findMe(v: any): (any, number)
-	for i, p in v.players do
+local function findMe(v: any): any
+	for _, p in v.players do
 		if p.id == player.UserId then
-			return p, i
+			return p
 		end
 	end
-	return nil, 0
+	return nil
 end
 
 local function hiddenCount(p: any): number
@@ -384,37 +739,50 @@ local function hiddenCount(p: any): number
 	return n
 end
 
-local function nameOf(v: any, id: number?): string
+local function playerById(v: any, id: number?): any
 	for _, p in v.players do
 		if p.id == id then
-			return p.name
+			return p
 		end
 	end
-	return "?"
+	return nil
+end
+
+local function nameOf(v: any, id: number?): string
+	local p = playerById(v, id)
+	return if p then p.name else "?"
 end
 
 -- Grille de 4x3 cartes. `onSlot(i)` est appelé quand on clique une carte.
 local function grid(parent: Instance, p: any, cardWidth: number, selectable: ((number, any) -> boolean)?, onSlot: ((number) -> ())?)
+	local cardHeight = cardWidth / 0.72
 	local frame = Ui.new("Frame", {
 		BackgroundTransparency = 1,
-		Size = UDim2.fromOffset(cardWidth * Config.COLUMNS + 6 * (Config.COLUMNS - 1), cardWidth / 0.72 * Config.ROWS + 6 * (Config.ROWS - 1)),
+		Size = UDim2.fromOffset(cardWidth * Config.COLUMNS + 6 * (Config.COLUMNS - 1), cardHeight * Config.ROWS + 6 * (Config.ROWS - 1)),
 		Parent = parent,
 	})
 	Ui.new("UIGridLayout", {
-		CellSize = UDim2.fromOffset(cardWidth, cardWidth / 0.72),
+		CellSize = UDim2.fromOffset(cardWidth, cardHeight),
 		CellPadding = UDim2.fromOffset(6, 6),
 		FillDirectionMaxCells = Config.COLUMNS,
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		Parent = frame,
 	})
+	refs.slots[p.id] = {}
 	for i, slot in p.grid do
+		-- Chaque carte est dans une case : on peut la cacher sans décaler la grille.
+		local cell = Ui.new("Frame", { BackgroundTransparency = 1, LayoutOrder = i, Parent = frame })
 		local clickable = selectable ~= nil and selectable(i, slot)
-		local card = CardView.create(slot, { LayoutOrder = i, Parent = frame }, if clickable and onSlot then function()
+		local card = CardView.create(slot, {
+			Size = UDim2.fromScale(1, 1),
+			Parent = cell,
+		}, if clickable and onSlot then function()
 			onSlot(i)
-		end else nil)
+		end else nil, { back = p.back })
 		if clickable then
 			CardView.highlight(card)
 		end
+		refs.slots[p.id][i] = card
 	end
 	return frame
 end
@@ -498,7 +866,7 @@ local function scoreboard(v: any)
 			Parent = box,
 		})
 	else
-		local next = Ui.label("", {
+		local nextLabel = Ui.label("", {
 			Size = UDim2.new(1, 0, 0, 30),
 			Position = UDim2.new(0, 0, 1, -40),
 			TextColor3 = C.TextDim,
@@ -506,8 +874,7 @@ local function scoreboard(v: any)
 			MaxText = 20,
 			Parent = box,
 		})
-		next:SetAttribute("Prefix", "Manche suivante dans ")
-		table.insert(timerLabels, next)
+		timerLabel(nextLabel, "Manche suivante dans %d s")
 	end
 end
 
@@ -535,21 +902,26 @@ local function statusText(v: any, me: any): string
 	return ""
 end
 
+local function displayName(p: any): string
+	if p.rank and not p.isBot then
+		return p.name .. " [" .. p.rank .. "]"
+	end
+	return p.name
+end
+
 local function renderGame(v: any)
 	local me = findMe(v)
 	local myTurn = v.phase == "turn" and v.currentId == player.UserId
 	if not myTurn or v.drawnFrom ~= "deck" then
 		discardMode = false
 	end
+	local currentPlayer = playerById(v, v.currentId)
+	local currentBack = if currentPlayer then currentPlayer.back else nil
 
 	-- Barre du haut
-	local top = panel({
-		Size = UDim2.new(1, -20, 0, 46),
-		Position = UDim2.fromOffset(10, 10),
-		Parent = root,
-	})
+	local top = panel({ Size = UDim2.new(1, -20, 0, 46), Position = UDim2.fromOffset(10, 10), Parent = root })
 	Ui.label("Manche " .. v.round .. "  |  Limite " .. v.scoreLimit .. " pts", {
-		Size = UDim2.new(0.3, 0, 1, -12),
+		Size = UDim2.new(0.24, 0, 1, -12),
 		Position = UDim2.fromOffset(14, 6),
 		TextXAlignment = Enum.TextXAlignment.Left,
 		MaxText = 20,
@@ -565,11 +937,7 @@ local function renderGame(v: any)
 	Ui.button("Quitter", C.Bad, function()
 		view = nil
 		sendLobby("leave")
-	end, {
-		Size = UDim2.new(0, 100, 1, -10),
-		Position = UDim2.new(0.78, 0, 0, 5),
-		Parent = top,
-	})
+	end, { Size = UDim2.new(0, 100, 1, -10), Position = UDim2.new(0.78, 0, 0, 5), Parent = top })
 	local timer = Ui.label("", {
 		Size = UDim2.new(0.12, -14, 1, -12),
 		Position = UDim2.new(0.88, 0, 0, 6),
@@ -577,7 +945,7 @@ local function renderGame(v: any)
 		MaxText = 22,
 		Parent = top,
 	})
-	table.insert(timerLabels, timer)
+	timerLabel(timer, "%d s", nil, true)
 
 	-- Adversaires
 	local others = {}
@@ -586,12 +954,7 @@ local function renderGame(v: any)
 			table.insert(others, p)
 		end
 	end
-	local oppArea = Ui.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, -20, 0.3, 0),
-		Position = UDim2.new(0, 10, 0, 64),
-		Parent = root,
-	})
+	local oppArea = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, -20, 0.3, 0), Position = UDim2.new(0, 10, 0, 64), Parent = root })
 	Ui.list(Enum.FillDirection.Horizontal, 8).Parent = oppArea
 	local viewport = workspace.CurrentCamera.ViewportSize
 	local oppWidth = math.min(220, (viewport.X - 40) / math.max(1, #others) - 8)
@@ -608,7 +971,7 @@ local function renderGame(v: any)
 		if isCurrent then
 			Ui.stroke(C.Accent, 3).Parent = box
 		end
-		Ui.label(p.name, { Size = UDim2.new(1, -10, 0, 20), Position = UDim2.fromOffset(5, 4), MaxText = 16, Parent = box })
+		Ui.label(displayName(p), { Size = UDim2.new(1, -10, 0, 20), Position = UDim2.fromOffset(5, 4), MaxText = 16, Parent = box })
 		Ui.label("Total " .. p.total .. "  |  Visible " .. p.visible, {
 			Size = UDim2.new(1, -10, 0, 16),
 			Position = UDim2.fromOffset(5, 24),
@@ -623,43 +986,38 @@ local function renderGame(v: any)
 	end
 
 	-- Centre : pioche, défausse, carte en main
-	local center = Ui.new("Frame", {
-		BackgroundTransparency = 1,
-		Size = UDim2.new(1, 0, 0.17, 0),
-		Position = UDim2.new(0, 0, 0.3, 72),
-		Parent = root,
-	})
+	local center = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0.17, 0), Position = UDim2.new(0, 0, 0.3, 72), Parent = root })
 	Ui.list(Enum.FillDirection.Horizontal, 24).Parent = center
 	local canDraw = myTurn and v.drawn == nil
 
-	local function pile(label: string, data: any, order: number, clickable: boolean, onClick: () -> ())
+	local function pile(label: string, data: any, order: number, clickable: boolean, onClick: () -> ()): GuiObject
 		local holder = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0, 110, 1, 0), LayoutOrder = order, Parent = center })
 		local card = CardView.create(data, {
 			Size = UDim2.new(1, 0, 1, -22),
 			Position = UDim2.fromScale(0.5, 0),
 			AnchorPoint = Vector2.new(0.5, 0),
 			Parent = holder,
-		}, if clickable then onClick else nil)
+		}, if clickable then onClick else nil, { back = currentBack })
 		if clickable then
 			CardView.highlight(card)
 		end
 		Ui.label(label, { Size = UDim2.new(1, 0, 0, 20), Position = UDim2.new(0, 0, 1, -20), TextColor3 = C.TextDim, MaxText = 16, Parent = holder })
+		return card
 	end
 
-	pile("Pioche (" .. v.deckCount .. ")", { up = false, gone = false }, 1, canDraw, function()
+	refs.deck = pile("Pioche (" .. v.deckCount .. ")", { up = false, gone = false }, 1, canDraw, function()
 		sendGame("drawDeck")
 	end)
-	pile("Défausse", if v.discardTop ~= nil then { up = true, gone = false, card = v.discardTop } else nil, 2, canDraw and v.discardTop ~= nil, function()
+	refs.discard = pile("Défausse", if v.discardTop ~= nil then { up = true, gone = false, card = v.discardTop } else nil, 2, canDraw and v.discardTop ~= nil, function()
 		sendGame("takeDiscard")
 	end)
 
+	-- Emplacement de la carte piochée (toujours présent pour garder la mise en page stable).
+	local holder = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0, 260, 1, 0), LayoutOrder = 3, Parent = center })
 	if v.drawn ~= nil then
-		local holder = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0, 260, 1, 0), LayoutOrder = 3, Parent = center })
-		local card = CardView.create({ up = true, gone = false, card = v.drawn }, {
-			Size = UDim2.new(0, 90, 1, -22),
-			Parent = holder,
-		})
+		local card = CardView.create({ up = true, gone = false, card = v.drawn }, { Size = UDim2.new(0, 90, 1, -22), Parent = holder })
 		CardView.highlight(card, C.Good)
+		refs.drawn = card
 		local whose = if myTurn then "Ta carte" else "Carte de " .. nameOf(v, v.currentId)
 		Ui.label(whose, { Size = UDim2.new(0, 90, 0, 20), Position = UDim2.new(0, 0, 1, -20), TextColor3 = C.TextDim, MaxText = 16, Parent = holder })
 		if myTurn and v.drawnFrom == "deck" and me then
@@ -670,12 +1028,13 @@ local function renderGame(v: any)
 				end
 				discardMode = not discardMode
 				render()
-			end, {
-				Size = UDim2.new(0, 150, 0, 46),
-				Position = UDim2.new(0, 104, 0.5, -34),
-				Parent = holder,
-			})
+			end, { Size = UDim2.new(0, 150, 0, 46), Position = UDim2.new(0, 104, 0.5, -34), Parent = holder })
 		end
+	else
+		-- Repère invisible : c'est ici qu'atterrit la prochaine carte piochée.
+		refs.drawn = Ui.new("Frame", { BackgroundTransparency = 1, Size = UDim2.new(0, 90, 1, -22), Parent = holder }, {
+			Ui.new("UIAspectRatioConstraint", { AspectRatio = 0.72 }),
+		})
 	end
 
 	-- Ma grille
@@ -690,7 +1049,7 @@ local function renderGame(v: any)
 		if myTurn then
 			Ui.stroke(C.Accent, 3).Parent = bottom
 		end
-		Ui.label(me.name .. "  |  Total " .. me.total .. "  |  Visible " .. me.visible, {
+		Ui.label(displayName(me) .. "  |  Total " .. me.total .. "  |  Visible " .. me.visible, {
 			Size = UDim2.new(1, -20, 0, 26),
 			Position = UDim2.fromOffset(10, 6),
 			MaxText = 20,
@@ -730,48 +1089,54 @@ local function renderGame(v: any)
 	end
 
 	if v.phase == "roundEnd" or v.phase == "gameEnd" then
-		scoreboard(v)
+		if delayScoreboard then
+			-- On laisse le temps aux cartes de se retourner avant le tableau des scores.
+			local gen = renderGen
+			task.delay(1.6, function()
+				if gen == renderGen and view == v then
+					scoreboard(v)
+				end
+			end)
+		else
+			scoreboard(v)
+		end
 	end
 end
 
 -- Rendu général ------------------------------------------------------------------
 
 render = function()
+	renderGen += 1
 	Ui.clear(root)
 	table.clear(timerLabels)
+	refs = Animator.newRefs()
 	local room = lobby.myRoom
 	if view ~= nil and (view.phase == "gameEnd" or (room and room.status == "playing")) then
 		renderGame(view)
 	elseif room then
 		renderRoom(room)
 	else
-		renderLobby()
-	end
-	if showRules then
-		rulesOverlay()
+		renderMenu()
 	end
 end
 
--- Minuteurs : mis à jour chaque image sans tout redessiner.
 RunService.RenderStepped:Connect(function()
 	local nowTime = workspace:GetServerTimeNow()
 	for _, label in timerLabels do
-		local countdownEnd = label:GetAttribute("CountdownEnd")
-		if countdownEnd then
-			local left = math.max(0, math.ceil(countdownEnd - nowTime))
-			label.Text = "Départ dans " .. left .. " s (les places vides seront prises par des bots)"
-		elseif view and view.deadline then
-			local left = math.max(0, math.ceil(view.deadline - nowTime))
-			local prefix = tostring(label:GetAttribute("Prefix") or "")
-			label.Text = prefix .. left .. " s"
-			label.TextColor3 = if left <= 5 and prefix == "" then C.Bad else (if prefix == "" then C.Text else C.TextDim)
+		local endTime = label:GetAttribute("EndTime") or (if view then view.deadline else nil)
+		if type(endTime) == "number" then
+			local left = math.max(0, math.ceil(endTime - nowTime))
+			label.Text = string.format(tostring(label:GetAttribute("Format") or "%d"), left)
+			if label:GetAttribute("Danger") then
+				label.TextColor3 = if left <= 5 then C.Bad else C.Text
+			end
 		else
 			label.Text = ""
 		end
 	end
 end)
 
--- Petite animation quand une colonne disparaît.
+-- Grand message animé (colonne, dernier tour, pari).
 local function flash(text: string)
 	local banner = Ui.label(text, {
 		Size = UDim2.new(0.5, 0, 0, 60),
@@ -779,11 +1144,17 @@ local function flash(text: string)
 		AnchorPoint = Vector2.new(0.5, 0.5),
 		TextColor3 = C.Accent,
 		TextStrokeTransparency = 0.3,
-		ZIndex = 30,
+		ZIndex = 50,
 		MaxText = 48,
 		Parent = gui,
 	})
-	local tween = TweenService:Create(banner, TweenInfo.new(1.6), { TextTransparency = 1, TextStrokeTransparency = 1, Position = UDim2.fromScale(0.5, 0.38) })
+	local scale = Ui.new("UIScale", { Scale = 0.6, Parent = banner })
+	TweenService:Create(scale, TweenInfo.new(0.3, Enum.EasingStyle.Back), { Scale = 1 }):Play()
+	local tween = TweenService:Create(banner, TweenInfo.new(1.6, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
+		TextTransparency = 1,
+		TextStrokeTransparency = 1,
+		Position = UDim2.fromScale(0.5, 0.38),
+	})
 	tween:Play()
 	tween.Completed:Connect(function()
 		banner:Destroy()
@@ -797,12 +1168,19 @@ remotes.LobbyUpdate.OnClientEvent:Connect(function(data: any)
 	if not data.myRoom and view and view.phase ~= "gameEnd" then
 		view = nil
 	end
+	Animator.cancel()
 	render()
 end)
 
 remotes.GameUpdate.OnClientEvent:Connect(function(newView: any, events: { any })
+	local list = (events or {}) :: { any }
+	local prev = view
+	local snap = Animator.snapshot(refs)
 	view = newView
-	for _, e in (events or {}) :: { any } do
+	delayScoreboard = prev ~= nil and prev.phase == "turn" and (newView.phase == "roundEnd" or newView.phase == "gameEnd")
+	render()
+	Animator.play(prev, newView, list, refs, snap)
+	for _, e in list do
 		if e.kind == "columnCleared" then
 			flash(nameOf(newView, e.player) .. " aligne une colonne !")
 		elseif e.kind == "finisher" then
@@ -815,14 +1193,33 @@ remotes.GameUpdate.OnClientEvent:Connect(function(newView: any, events: { any })
 			end
 		end
 	end
-	render()
 end)
 
 remotes.Notify.OnClientEvent:Connect(function(text: string)
 	toast(text)
 end)
 
+remotes.Profile.OnClientEvent:Connect(function(data: any, saved: boolean)
+	profile = data
+	profileSaved = saved
+	if not lobby.myRoom and view == nil then
+		render()
+	end
+end)
+
+remotes.Leaderboard.OnClientEvent:Connect(function(data: any)
+	leaderboard = data
+	if tab == "ranked" and not lobby.myRoom and view == nil then
+		render()
+	end
+end)
+
+remotes.Invite.OnClientEvent:Connect(function(data: any)
+	showInvite(data)
+end)
+
 workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(function()
+	Animator.cancel()
 	render()
 end)
 

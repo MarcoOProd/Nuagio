@@ -6,7 +6,10 @@ LUAU="${1:-luau}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d)"
 for f in "$ROOT"/src/shared/*.luau; do
-  sed -E 's/require\(script\.Parent\.([A-Za-z]+)\)/require(".\/\1")/' "$f" > "$TMP/$(basename "$f")"
+  # Hors de Roblox : require par chemin, et un petit remplaçant de Color3.
+  sed -E 's/require\(script\.Parent\.([A-Za-z]+)\)/require(".\/\1")/' "$f" \
+    | sed '1a local Color3 = (Color3 :: any) or { fromRGB = function(r, g, b) return { r, g, b } end }' \
+    > "$TMP/$(basename "$f")"
 done
 cp "$ROOT"/tests/*.spec.luau "$TMP/"
 status=0

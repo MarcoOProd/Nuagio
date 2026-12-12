@@ -10,6 +10,9 @@ local NAMES = {
 	"GameAction", -- client -> serveur : actions de jeu
 	"GameUpdate", -- serveur -> client : état de la partie (vue filtrée) + événements
 	"Notify", -- serveur -> client : petit message (erreur, info)
+	"Profile", -- serveur -> client : profil (points de classement, dos de cartes)
+	"Leaderboard", -- serveur -> client : top 10 du mode classé
+	"Invite", -- serveur -> client : invitation d'un joueur du serveur à rejoindre sa table
 }
 
 local Remotes = {}

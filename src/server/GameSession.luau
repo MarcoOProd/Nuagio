@@ -10,6 +10,8 @@ local Shared = ReplicatedStorage:WaitForChild("Shared")
 local Config = require(Shared:WaitForChild("Config"))
 local Rules = require(Shared:WaitForChild("Rules"))
 local Bot = require(Shared:WaitForChild("Bot"))
+local Ranks = require(Shared:WaitForChild("Ranks"))
+local ProfileStore = require(script.Parent:WaitForChild("ProfileStore"))
 
 local GameSession = {}
 GameSession.__index = GameSession
@@ -66,9 +68,20 @@ function GameSession.humanIds(self: Session): { number }
 	return ids
 end
 
-function GameSession.broadcast(self: Session, events: { Rules.Event })
+-- Vue filtrée + infos d'affichage (dos de cartes équipés, rangs).
+function GameSession.makeView(self: Session): any
 	local view = Rules.view(self.state) :: any
 	view.deadline = self.deadline
+	for _, p in view.players do
+		local profile = if p.isBot then nil else ProfileStore.get(p.id)
+		p.back = if profile then profile.back else "ciel"
+		p.rank = if profile then Ranks.tierFor(profile.points).name else nil
+	end
+	return view
+end
+
+function GameSession.broadcast(self: Session, events: { Rules.Event })
+	local view = self:makeView()
 	for _, id in self:humanIds() do
 		local player = Players:GetPlayerByUserId(id)
 		if player then
@@ -78,9 +91,7 @@ function GameSession.broadcast(self: Session, events: { Rules.Event })
 end
 
 function GameSession.sendTo(self: Session, player: Player)
-	local view = Rules.view(self.state) :: any
-	view.deadline = self.deadline
-	self.remote:FireClient(player, view, {})
+	self.remote:FireClient(player, self:makeView(), {})
 end
 
 function GameSession.afterChange(self: Session)

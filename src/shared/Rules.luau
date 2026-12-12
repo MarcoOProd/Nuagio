@@ -260,6 +260,7 @@ local function checkColumns(s: State, p: Player)
 			table.insert(cards, slot.card)
 		end
 		if complete and Rules.cardsMatch(cards) then
+			local inOrder = table.clone(cards)
 			for _, index in slots do
 				p.grid[index].gone = true
 			end
@@ -270,7 +271,7 @@ local function checkColumns(s: State, p: Player)
 			for _, card in cards do
 				table.insert(s.discard, card)
 			end
-			emit(s, { kind = "columnCleared", player = p.id, column = column })
+			emit(s, { kind = "columnCleared", player = p.id, column = column, slots = slots, cards = inOrder })
 		end
 	end
 end

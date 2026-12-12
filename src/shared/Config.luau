@@ -50,6 +50,11 @@ Config.MIN_PLAYERS = 2
 Config.MAX_PLAYERS = 8
 Config.QUICK_ROOM_SIZE = 4 -- partie rapide : complétée par des bots
 Config.QUICK_COUNTDOWN = 10 -- secondes avant le lancement d'une partie rapide
+Config.RANKED_ROOM_SIZE = 4 -- partie classée : uniquement des joueurs humains
+Config.RANKED_COUNTDOWN = 15 -- secondes d'attente dès que 2 joueurs sont prêts
+-- Dans Roblox Studio seulement, on complète les parties classées avec des bots
+-- pour pouvoir tester seul. Jamais sur le vrai jeu publié.
+Config.RANKED_BOTS_IN_STUDIO = true
 
 -- Rythme
 Config.TURN_TIME = 30 -- secondes par tour avant que le serveur joue à ta place

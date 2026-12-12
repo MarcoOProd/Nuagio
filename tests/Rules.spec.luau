@@ -189,6 +189,15 @@ test("des parties complètes entre bots se terminent", function()
 	end
 end)
 
+test("points de classement selon la place", function()
+	local Ranks = require("./Ranks")
+	eq(Ranks.pointsForPlace(1, 4), Ranks.WIN_POINTS)
+	eq(Ranks.pointsForPlace(4, 4), Ranks.LAST_POINTS)
+	eq(Ranks.tierFor(0).id, "brume")
+	eq(Ranks.tierFor(260).id, "stratus")
+	eq(#Ranks.unlockedBacks(460), 4)
+end)
+
 print(string.format("%d réussis, %d échoués", passed, failed))
 if failed > 0 then
 	error("tests échoués")

@@ -41,6 +41,23 @@ Tout le visuel (cartes, îles, nuages, cristaux) est construit avec des élémen
 - **Seul avec des bots** : bouton **Play** (F5). Clique sur « Partie rapide » : après 10 secondes, les places vides sont prises par des bots.
 - **À plusieurs** : onglet **Test** > section *Clients and Servers*, choisis **2 Players** (ou plus) puis **Start**. Une fenêtre s'ouvre par joueur. L'un crée une table, l'autre clique sur « Rejoindre ».
 
+### Activer la sauvegarde (mode classé)
+
+Les points de classement et les dos de cartes sont sauvegardés avec les **DataStores** de Roblox. Pour qu'ils marchent aussi pendant tes tests dans Studio :
+
+1. Publie le jeu une première fois (étape 6 ci-dessous).
+2. Dans Studio : onglet **Accueil** > **Paramètres du jeu** (Game Settings) > **Sécurité**.
+3. Active **Autoriser l'accès de Studio aux services API** (Enable Studio Access to API Services), puis **Enregistrer**.
+
+Sans ce réglage, le jeu fonctionne quand même, mais la progression est perdue à la fin du test : un message rouge le signale dans l'onglet Classé.
+
+### Tester le mode classé et les invitations
+
+- **Classé seul dans Studio** : dans Studio uniquement, les places vides d'une partie classée sont prises par des bots après 15 secondes, pour que tu puisses tester seul. Sur le vrai jeu publié, il faut au moins 2 vrais joueurs. Tu peux couper ça dans `Config.luau` (`RANKED_BOTS_IN_STUDIO`).
+- **Inviter un joueur du même serveur** : avec **Test > 2 Players**, crée une table avec le joueur 1. Dans la colonne « Inviter », clique sur **Inviter** à côté du joueur 2. Le joueur 2 reçoit une fenêtre « Rejoindre ».
+- **Code de table** : chaque table a un code de 4 lettres. Un ami sur le même serveur le tape dans « Rejoindre avec un code ».
+- **Inviter des amis Roblox** : ce bouton ouvre la fenêtre d'invitation de Roblox. Il ne fonctionne que sur le **jeu publié**, lancé depuis Roblox et pas depuis Studio. L'ami qui accepte arrive directement à ta table, même s'il atterrit d'abord sur un autre serveur.
+
 ## 6. Publier le jeu
 
 1. **File > Publish to Roblox**, donne le nom « Nuagio » et une description.
@@ -67,9 +84,21 @@ Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.
 - **Prisme** (5 cartes) : vaut 0 point et compte comme n'importe quelle valeur pour aligner une colonne.
 - **Pari du Voyageur** : celui qui termine la manche gagne **-5 points** s'il a strictement le plus petit score de la manche, sinon il prend **+10 points**.
 
+### Mode classé et récompenses (proposition à valider)
+
+- Les parties classées se jouent à 4 au maximum, entre vrais joueurs.
+- Ta place rapporte des points : **+30** pour le 1er, puis de moins en moins jusqu'à **-10** pour le dernier. Abandonner coûte **-15**.
+- Il y a 6 rangs : Brume (0), Cumulus (100), Stratus (250), Nimbus (450), Aurore (700) et Céleste (1000 points).
+- Chaque rang atteint débloque un **dos de carte** à équiper dans l'onglet Collection. Tes adversaires le voient sur tes cartes. Si tu redescends de rang, tu gardes le dos débloqué.
+- Un **Top 10** s'affiche dans l'onglet Classé.
+
+Tout se règle dans `src/shared/Ranks.luau`.
+
 ## Fonctionnement en ligne
 
-- **Lobby** : « Partie rapide » (table de 4, complétée par des bots au bout de 10 secondes) ou table privée de 2 à 8 places, où l'hôte ajoute des bots et lance la partie.
+- **Menu** : 4 onglets, Jouer, Classé, Règles et Collection.
+- **Tables** : « Partie rapide » (4 places, complétée par des bots au bout de 10 secondes) ou table de 2 à 8 places, publique ou privée. L'hôte y invite des amis, ajoute des bots et lance la partie.
+- **Animations** : les cartes se retournent, la carte piochée vole jusqu'au centre puis jusqu'à ta grille, l'ancienne carte part vers la défausse, et les colonnes alignées éclatent en éclats de cristal.
 - **Serveur seul juge** : toute la logique tourne sur le serveur. Les clients ne voient jamais les cartes cachées des autres.
 - **Minuteurs** : 30 secondes par tour. Si un joueur ne joue pas, le serveur joue à sa place. Si un joueur quitte, un bot le remplace.
 
@@ -81,10 +110,13 @@ Ce sont des propositions de départ, faciles à changer dans `src/shared/Config.
 | `src/shared/Rules.luau` | ReplicatedStorage.Shared | Règles du jeu (logique pure, testable) |
 | `src/shared/Bot.luau` | ReplicatedStorage.Shared | Intelligence des bots |
 | `src/shared/Remotes.luau` | ReplicatedStorage.Shared | Création des RemoteEvents |
+| `src/shared/Ranks.luau` | ReplicatedStorage.Shared | Rangs, points de classement, dos de cartes |
+| `src/server/ProfileStore.luau` | ServerScriptService.Server | Sauvegarde des profils (DataStore) et Top 10 |
 | `src/server/RoomManager.luau` | ServerScriptService.Server | Tables, matchmaking, lancement |
 | `src/server/GameSession.luau` | ServerScriptService.Server | Partie en cours, minuteurs, bots |
 | `src/server/World.luau` | ServerScriptService.Server | Décor des îles flottantes |
-| `src/client/*` | StarterPlayerScripts.Client | Interface : lobby, salon, table de jeu |
+| `src/client/Main.client.luau` | StarterPlayerScripts.Client | Interface : menu, salon, table de jeu |
+| `src/client/Animator.luau` | StarterPlayerScripts.Client | Animations des cartes |
 
 ## Tests des règles (facultatif)
 

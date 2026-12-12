@@ -1,0 +1,232 @@
+--!strict
+-- Nuagio : profils des joueurs (points de classement, victoires, dos de cartes).
+-- Sauvegardés avec DataStoreService. Si les DataStores ne sont pas disponibles
+-- (jeu non publié, ou accès aux API désactivé dans Studio), le profil reste en
+-- mémoire le temps de la session et le joueur en est prévenu.
+
+local DataStoreService = game:GetService("DataStoreService")
+local Players = game:GetService("Players")
+local ReplicatedStorage = game:GetService("ReplicatedStorage")
+
+local Ranks = require(ReplicatedStorage:WaitForChild("Shared"):WaitForChild("Ranks"))
+
+local ProfileStore = {}
+
+export type Profile = {
+	points: number, -- points de classement actuels
+	best: number, -- meilleur total atteint (garde les dos débloqués)
+	rankedGames: number,
+	rankedWins: number,
+	games: number,
+	wins: number,
+	back: string, -- dos de carte équipé
+}
+
+local STORE_NAME = "NuagioProfiles_v1"
+local BOARD_NAME = "NuagioRanked_v1"
+
+local store: DataStore? = nil
+local board: OrderedDataStore? = nil
+local available = false
+
+local profiles: { [number]: Profile } = {}
+local onChanged: ((Player, Profile) -> ())? = nil
+
+local function default(): Profile
+	return { points = 0, best = 0, rankedGames = 0, rankedWins = 0, games = 0, wins = 0, back = "ciel" }
+end
+
+local function sanitize(data: any): Profile
+	local p = default()
+	if type(data) == "table" then
+		for key, value in p do
+			if type(data[key]) == type(value) then
+				(p :: any)[key] = data[key]
+			end
+		end
+	end
+	return p
+end
+
+local function retry<T>(fn: () -> T): (boolean, T | string)
+	local lastErr: any = nil
+	for attempt = 1, 3 do
+		local ok, result = pcall(fn)
+		if ok then
+			return true, result
+		end
+		lastErr = result
+		if attempt < 3 then
+			task.wait(attempt)
+		end
+	end
+	return false, tostring(lastErr)
+end
+
+function ProfileStore.init(changed: (Player, Profile) -> ())
+	onChanged = changed
+	local ok = pcall(function()
+		store = DataStoreService:GetDataStore(STORE_NAME)
+		board = DataStoreService:GetOrderedDataStore(BOARD_NAME)
+	end)
+	available = ok and store ~= nil
+	if not available then
+		warn("[Nuagio] DataStores indisponibles : la progression ne sera pas sauvegardée.")
+	end
+end
+
+function ProfileStore.isSaved(): boolean
+	return available
+end
+
+function ProfileStore.load(player: Player): Profile
+	local profile = default()
+	if available and store then
+		local s = store :: DataStore
+		local ok, result = retry(function()
+			return s:GetAsync("u" .. player.UserId)
+		end)
+		if ok then
+			profile = sanitize(result)
+		else
+			-- Ex. : accès aux API désactivé dans Studio. On continue sans sauvegarde.
+			warn("[Nuagio] Chargement du profil impossible :", result)
+			available = false
+		end
+	end
+	profiles[player.UserId] = profile
+	return profile
+end
+
+function ProfileStore.get(userId: number): Profile?
+	return profiles[userId]
+end
+
+function ProfileStore.save(userId: number)
+	local profile = profiles[userId]
+	if not profile or not available or not store then
+		return
+	end
+	local s = store :: DataStore
+	local copy = table.clone(profile)
+	task.spawn(function()
+		local ok, err = retry(function()
+			return s:SetAsync("u" .. userId, copy)
+		end)
+		if not ok then
+			warn("[Nuagio] Sauvegarde impossible :", err)
+		end
+		if board then
+			local b = board :: OrderedDataStore
+			pcall(function()
+				b:SetAsync("u" .. userId, copy.points)
+			end)
+		end
+	end)
+end
+
+function ProfileStore.release(userId: number)
+	ProfileStore.save(userId)
+	profiles[userId] = nil
+end
+
+local function changed(userId: number)
+	local player = Players:GetPlayerByUserId(userId)
+	local profile = profiles[userId]
+	if player and profile and onChanged then
+		onChanged(player, profile)
+	end
+end
+
+-- Résultat d'une partie classée. Renvoie (gain, ancien rang, nouveau rang, dos débloqué ?).
+function ProfileStore.applyRanked(userId: number, delta: number, won: boolean): (number, string, string, string?)
+	local profile = profiles[userId]
+	if not profile then
+		return 0, "", "", nil
+	end
+	local before = Ranks.tierFor(profile.points)
+	local oldBest = profile.best
+	profile.points = math.max(0, profile.points + delta)
+	profile.best = math.max(profile.best, profile.points)
+	profile.rankedGames += 1
+	if won then
+		profile.rankedWins += 1
+	end
+	local after = Ranks.tierFor(profile.points)
+	local newBack: string? = nil
+	local bestTier = Ranks.tierFor(profile.best)
+	if profile.best > oldBest and Ranks.tierFor(oldBest) ~= bestTier then
+		newBack = bestTier.back
+	end
+	ProfileStore.save(userId)
+	changed(userId)
+	return delta, before.name, after.name, newBack
+end
+
+function ProfileStore.recordGame(userId: number, won: boolean)
+	local profile = profiles[userId]
+	if not profile then
+		return
+	end
+	profile.games += 1
+	if won then
+		profile.wins += 1
+	end
+	ProfileStore.save(userId)
+	changed(userId)
+end
+
+function ProfileStore.equipBack(userId: number, backId: string): boolean
+	local profile = profiles[userId]
+	if not profile then
+		return false
+	end
+	if not table.find(Ranks.unlockedBacks(profile.best), backId) then
+		return false
+	end
+	profile.back = backId
+	ProfileStore.save(userId)
+	changed(userId)
+	return true
+end
+
+-- Top 10 du classement (vide si les DataStores sont indisponibles).
+local cachedTop: { any } = {}
+local cachedAt = -math.huge
+function ProfileStore.top(): { any }
+	if not available or not board then
+		-- Sans sauvegarde : classement des joueurs présents sur ce serveur.
+		local list = {}
+		for userId, profile in profiles do
+			local player = Players:GetPlayerByUserId(userId)
+			table.insert(list, { name = if player then player.DisplayName else "?", points = profile.points })
+		end
+		table.sort(list, function(a, b)
+			return a.points > b.points
+		end)
+		return list
+	end
+	if os.clock() - cachedAt < 60 then
+		return cachedTop
+	end
+	cachedAt = os.clock()
+	local b = board :: OrderedDataStore
+	local ok, pages = pcall(function()
+		return b:GetSortedAsync(false, 10)
+	end)
+	if not ok then
+		return cachedTop
+	end
+	local list = {}
+	for _, entry in (pages :: DataStorePages):GetCurrentPage() do
+		local userId = tonumber(string.sub(entry.key, 2)) or 0
+		local okName, name = pcall(function()
+			return Players:GetNameFromUserIdAsync(userId)
+		end)
+		table.insert(list, { name = if okName then name else "Joueur", points = entry.value })
+	end
+	cachedTop = list
+	return list
+end
+
+return ProfileStore
